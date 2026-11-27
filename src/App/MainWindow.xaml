@@ -1,0 +1,123 @@
+<Window x:Class="FM27RTE.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="FM27 RTE — редактор в реальном времени" Width="1100" Height="720" MinWidth="900" MinHeight="560"
+        Background="{StaticResource Bg}" FontFamily="Segoe UI" FontSize="14"
+        WindowStartupLocation="CenterScreen">
+    <DockPanel>
+        <!-- Строка статуса -->
+        <Border DockPanel.Dock="Bottom" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="16,8">
+            <StackPanel Orientation="Horizontal">
+                <Ellipse x:Name="DotGame" Width="10" Height="10" Fill="Gray" Margin="0,0,6,0"/>
+                <TextBlock x:Name="StGame" Text="Игра: проверяю…" Margin="0,0,24,0"/>
+                <Ellipse x:Name="DotPlugin" Width="10" Height="10" Fill="Gray" Margin="0,0,6,0"/>
+                <TextBlock x:Name="StPlugin" Text="Плагин: нет связи" Margin="0,0,24,0"/>
+                <Ellipse x:Name="DotSave" Width="10" Height="10" Fill="Gray" Margin="0,0,6,0"/>
+                <TextBlock x:Name="StSave" Text="Сейв: появится на этапе 2"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Меню слева -->
+        <Border DockPanel.Dock="Left" Width="220" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0" Padding="12">
+            <StackPanel>
+                <TextBlock Text="FM27 RTE" FontSize="20" FontWeight="Bold" Margin="6,4,0,2"/>
+                <TextBlock x:Name="VersionText" Style="{StaticResource Hint}" Margin="6,0,0,16"/>
+                <Button x:Name="NavGame" Content="🎮  Игра" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="PageGame"/>
+                <Button x:Name="NavInstall" Content="🧩  Установка" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="PageInstall"/>
+                <Button x:Name="NavResearch" Content="🔬  Исследование" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="PageResearch"/>
+                <Button x:Name="NavPlayers" Content="👤  Игроки" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="PagePlayers"/>
+                <Button x:Name="NavUpdates" Content="⬆  Обновления" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="PageUpdates"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Страницы -->
+        <Grid Margin="28,24">
+            <!-- Игра -->
+            <StackPanel x:Name="PageGame">
+                <TextBlock Text="Папка игры" Style="{StaticResource H1}"/>
+                <TextBlock Style="{StaticResource Hint}" Text="Нужна папка, где лежит exe Football Manager 2027 и файл GameAssembly.dll."/>
+                <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,12">
+                    <TextBlock x:Name="GamePathText" Text="Не выбрана" FontFamily="Consolas"/>
+                </Border>
+                <TextBlock x:Name="GameCheckText" Style="{StaticResource Hint}"/>
+                <WrapPanel>
+                    <Button Content="Найти игру автоматически" Style="{StaticResource PrimaryBtn}" Click="FindGame_Click"/>
+                    <Button Content="Выбрать папку вручную" Style="{StaticResource Btn}" Click="PickGame_Click"/>
+                    <Button Content="Открыть папку игры" Style="{StaticResource Btn}" Click="OpenGameFolder_Click"/>
+                </WrapPanel>
+                <TextBlock Text="Состояние" Style="{StaticResource H1}" Margin="0,20,0,8"/>
+                <TextBlock x:Name="GameDetails" FontFamily="Consolas" Foreground="{StaticResource Muted}"/>
+            </StackPanel>
+
+            <!-- Установка -->
+            <DockPanel x:Name="PageInstall" Visibility="Collapsed">
+                <StackPanel DockPanel.Dock="Top">
+                    <TextBlock Text="Установка в игру" Style="{StaticResource H1}"/>
+                    <TextBlock Style="{StaticResource Hint}" Text="Ставит BepInEx 6 (IL2CPP), если его нет, и копирует плагин FM27 RTE. Закройте игру перед установкой. Чужие моды и файлы не трогаются."/>
+                    <WrapPanel>
+                        <Button x:Name="InstallBtn" Content="Установить в игру" Style="{StaticResource PrimaryBtn}" Click="Install_Click"/>
+                        <Button x:Name="UninstallBtn" Content="Удалить из игры" Style="{StaticResource Btn}" Click="Uninstall_Click"/>
+                        <Button Content="Открыть лог BepInEx" Style="{StaticResource Btn}" Click="OpenBepLog_Click"/>
+                    </WrapPanel>
+                </StackPanel>
+                <TextBox x:Name="InstallLog" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                         Background="{StaticResource Panel}" Foreground="{StaticResource Text}" BorderBrush="{StaticResource Line}"
+                         FontFamily="Consolas" Padding="8" Margin="0,8,0,0"/>
+            </DockPanel>
+
+            <!-- Исследование -->
+            <DockPanel x:Name="PageResearch" Visibility="Collapsed">
+                <StackPanel DockPanel.Dock="Top">
+                    <TextBlock Text="Исследование классов игры" Style="{StaticResource H1}"/>
+                    <TextBlock Style="{StaticResource Hint}" Text="Этап 1. Плагин читает только названия классов и полей игры (данные сейва не трогает) и ищет, где хранятся игроки, клубы и контракты. Запустите игру, дождитесь главного меню и нажмите «Запустить исследование». Потом пришлите папку research разработчику (в чат)."/>
+                    <WrapPanel>
+                        <Button x:Name="RunResearchBtn" Content="Запустить исследование" Style="{StaticResource PrimaryBtn}" Click="RunResearch_Click"/>
+                        <Button Content="Обновить результат" Style="{StaticResource Btn}" Click="LoadResearch_Click"/>
+                        <Button Content="Открыть папку с отчётом" Style="{StaticResource Btn}" Click="OpenResearchFolder_Click"/>
+                        <Button Content="Собрать архив для отправки" Style="{StaticResource Btn}" Click="ZipResearch_Click"/>
+                    </WrapPanel>
+                    <TextBlock x:Name="ResearchInfo" Style="{StaticResource Hint}" Margin="0,4,0,8"/>
+                </StackPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <ListView x:Name="TypesList" Background="{StaticResource Panel}" Foreground="{StaticResource Text}" BorderBrush="{StaticResource Line}"
+                              SelectionChanged="TypesList_SelectionChanged">
+                        <ListView.View>
+                            <GridView>
+                                <GridViewColumn Header="Класс" Width="300" DisplayMemberBinding="{Binding FullName}"/>
+                                <GridViewColumn Header="Вид" Width="70" DisplayMemberBinding="{Binding Kind}"/>
+                                <GridViewColumn Header="Полей" Width="60" DisplayMemberBinding="{Binding InstanceMembers}"/>
+                                <GridViewColumn Header="Очки" Width="60" DisplayMemberBinding="{Binding Score}"/>
+                            </GridView>
+                        </ListView.View>
+                    </ListView>
+                    <TextBox x:Name="TypeDetails" Grid.Column="2" IsReadOnly="True" TextWrapping="NoWrap"
+                             HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+                             Background="{StaticResource Panel}" Foreground="{StaticResource Text}" BorderBrush="{StaticResource Line}"
+                             FontFamily="Consolas" Padding="8" Text="Выберите класс слева, чтобы увидеть его поля."/>
+                </Grid>
+            </DockPanel>
+
+            <!-- Игроки -->
+            <StackPanel x:Name="PagePlayers" Visibility="Collapsed">
+                <TextBlock Text="Игроки и персонал" Style="{StaticResource H1}"/>
+                <TextBlock Style="{StaticResource Hint}" Text="Поиск, карточка игрока и редактирование появятся на этапах 2–4. Сначала нужно исследование: по его отчёту станет понятно, в каких классах FM27 хранит игроков, атрибуты, CA/PA и контракты."/>
+                <Button Content="Перейти к исследованию" Style="{StaticResource PrimaryBtn}" HorizontalAlignment="Left" Click="Nav_Click" Tag="PageResearch"/>
+            </StackPanel>
+
+            <!-- Обновления -->
+            <StackPanel x:Name="PageUpdates" Visibility="Collapsed">
+                <TextBlock Text="Обновления" Style="{StaticResource H1}"/>
+                <TextBlock x:Name="UpdateText" Style="{StaticResource Hint}" Text="Проверка новых версий на GitHub."/>
+                <WrapPanel>
+                    <Button Content="Проверить обновления" Style="{StaticResource PrimaryBtn}" Click="CheckUpdates_Click"/>
+                    <Button x:Name="OpenReleaseBtn" Content="Открыть страницу релиза" Style="{StaticResource Btn}" Click="OpenRelease_Click" IsEnabled="False"/>
+                </WrapPanel>
+            </StackPanel>
+        </Grid>
+    </DockPanel>
+</Window>

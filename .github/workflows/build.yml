@@ -1,0 +1,58 @@
+name: Сборка
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            6.0.x
+            8.0.x
+
+      - name: Версия
+        shell: pwsh
+        run: |
+          [xml]$props = Get-Content Directory.Build.props
+          $v = $props.Project.PropertyGroup.Version
+          if ($env:GITHUB_REF -like 'refs/tags/v*') { $v = $env:GITHUB_REF_NAME.TrimStart('v') }
+          $pluginConst = Select-String -Path src/Plugin/Plugin.cs -Pattern 'PluginVersion = "([^"]+)"' | ForEach-Object { $_.Matches[0].Groups[1].Value }
+          if ($pluginConst -ne $v) { Write-Error "Версия в Plugin.cs ($pluginConst) не совпадает с $v"; exit 1 }
+          "VERSION=$v" >> $env:GITHUB_ENV
+
+      - name: Плагин
+        run: dotnet build src/Plugin/FM27RTE.Plugin.csproj -c Release -p:Version=${{ env.VERSION }}
+
+      - name: Приложение
+        run: dotnet publish src/App/FM27RTE.App.csproj -c Release -r win-x64 --self-contained true -p:Version=${{ env.VERSION }} -o out/FM27RTE
+
+      - name: Архив
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out/FM27RTE/plugin | Out-Null
+          Copy-Item src/Plugin/bin/Release/net6.0/FM27RTE.Plugin.dll out/FM27RTE/plugin/
+          Compress-Archive -Path out/FM27RTE/* -DestinationPath "FM27RTE-${{ env.VERSION }}-win-x64.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FM27RTE-${{ env.VERSION }}-win-x64
+          path: FM27RTE-${{ env.VERSION }}-win-x64.zip
+
+      - name: Релиз
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: FM27RTE-${{ env.VERSION }}-win-x64.zip
+          generate_release_notes: true

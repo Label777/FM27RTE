@@ -1,0 +1,48 @@
+using FM27RTE.Shared;
+
+namespace FM27RTE.Plugin
+{
+    /// <summary>
+    /// Маршруты локального API.
+    /// Этап 1: статус и исследование. Чтение игроков — этап 2, запись — этап 3.
+    /// </summary>
+    internal class ApiRoutes
+    {
+        private readonly Plugin _p;
+        public ApiRoutes(Plugin p) { _p = p; }
+
+        public HttpResponseData Handle(HttpRequestData r)
+        {
+            switch (r.Method + " " + r.Path.TrimEnd('/'))
+            {
+                case "GET /api/status":
+                    return HttpResponseData.Json(_p.BuildStatus());
+
+                case "POST /api/research/run":
+                    return _p.Scanner.RunInBackground()
+                        ? HttpResponseData.Json(_p.BuildStatus(), 202)
+                        : HttpResponseData.Error("Исследование уже идёт", 409);
+
+                case "GET /api/research":
+                    return _p.Scanner.Summary != null
+                        ? HttpResponseData.Json(_p.Scanner.Summary)
+                        : HttpResponseData.Error("Исследование ещё не готово", 404);
+
+                case "GET /api/research/type":
+                    r.Query.TryGetValue("name", out var name);
+                    var d = _p.Scanner.GetDetail(name);
+                    return d != null ? HttpResponseData.Json(d) : HttpResponseData.Error("Тип не найден: " + name, 404);
+
+                case "GET /api/players":
+                case "GET /api/player":
+                case "POST /api/edit":
+                case "POST /api/undo":
+                    return HttpResponseData.Error(
+                        "Карта данных игры ещё не построена. Чтение появится на этапе 2, запись — на этапе 3.", 501);
+
+                default:
+                    return HttpResponseData.Error("Нет такого метода: " + r.Method + " " + r.Path, 404);
+            }
+        }
+    }
+}

@@ -1,0 +1,85 @@
+using System.Diagnostics;
+using System.Net.Http.Json;
+using System.Text.RegularExpressions;
+using FM27RTE.Shared;
+
+namespace FM27RTE.Core;
+
+public record PluginConnection(int Port, string Token);
+
+/// <summary>Клиент локального API плагина. Порт и токен берёт из конфига BepInEx в папке игры.</summary>
+public class RteClient
+{
+    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(3) };
+
+    public static string ConfigPath(string game) =>
+        Path.Combine(game, "BepInEx", "config", RteProtocol.PluginGuid + ".cfg");
+
+    public static PluginConnection? ReadConnection(string game)
+    {
+        var p = ConfigPath(game);
+        if (!File.Exists(p)) return null;
+        var text = File.ReadAllText(p);
+        var port = Regex.Match(text, @"^\s*Port\s*=\s*(\d+)", RegexOptions.Multiline);
+        var token = Regex.Match(text, @"^\s*Token\s*=\s*([0-9a-fA-F]+)", RegexOptions.Multiline);
+        if (!token.Success) return null;
+        return new PluginConnection(port.Success ? int.Parse(port.Groups[1].Value) : RteProtocol.DefaultPort,
+            token.Groups[1].Value);
+    }
+
+    private HttpRequestMessage Req(HttpMethod m, PluginConnection c, string path)
+    {
+        var r = new HttpRequestMessage(m, $"http://127.0.0.1:{c.Port}{path}");
+        r.Headers.Add(RteProtocol.TokenHeader, c.Token);
+        return r;
+    }
+
+    public async Task<StatusDto?> GetStatusAsync(PluginConnection c)
+    {
+        try
+        {
+            using var resp = await _http.SendAsync(Req(HttpMethod.Get, c, "/api/status"));
+            if (!resp.IsSuccessStatusCode) return null;
+            return await resp.Content.ReadFromJsonAsync<StatusDto>(RteProtocol.Json);
+        }
+        catch { return null; }
+    }
+
+    public async Task<string?> RunResearchAsync(PluginConnection c)
+    {
+        using var resp = await _http.SendAsync(Req(HttpMethod.Post, c, "/api/research/run"));
+        if (resp.IsSuccessStatusCode) return null;
+        var err = await resp.Content.ReadFromJsonAsync<ErrorDto>(RteProtocol.Json);
+        return err?.Error ?? resp.StatusCode.ToString();
+    }
+
+    public async Task<ResearchSummaryDto?> GetResearchAsync(PluginConnection c)
+    {
+        using var resp = await _http.SendAsync(Req(HttpMethod.Get, c, "/api/research"));
+        if (!resp.IsSuccessStatusCode) return null;
+        return await resp.Content.ReadFromJsonAsync<ResearchSummaryDto>(RteProtocol.Json);
+    }
+
+    public async Task<TypeDetailDto?> GetTypeAsync(PluginConnection c, string fullName)
+    {
+        using var resp = await _http.SendAsync(Req(HttpMethod.Get, c, "/api/research/type?name=" + Uri.EscapeDataString(fullName)));
+        if (!resp.IsSuccessStatusCode) return null;
+        return await resp.Content.ReadFromJsonAsync<TypeDetailDto>(RteProtocol.Json);
+    }
+
+    /// <summary>Запущена ли игра из указанной папки.</summary>
+    public static bool IsGameRunning(string? game)
+    {
+        if (string.IsNullOrEmpty(game)) return false;
+        var exe = GameLocator.Validate(game).ExePath;
+        if (exe == null) return false;
+        var name = Path.GetFileNameWithoutExtension(exe);
+        try
+        {
+            foreach (var p in Process.GetProcessesByName(name))
+                using (p) return true;
+        }
+        catch { }
+        return false;
+    }
+}

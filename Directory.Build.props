@@ -1,0 +1,8 @@
+<Project>
+  <PropertyGroup>
+    <!-- Единая версия для плагина и приложения. В релизе её задаёт тег vX.Y.Z. -->
+    <Version>0.1.0</Version>
+    <Authors>Label777</Authors>
+    <Product>FM27 RTE</Product>
+  </PropertyGroup>
+</Project>
