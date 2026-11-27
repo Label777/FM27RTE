@@ -51,6 +51,13 @@ namespace FM27RTE.Shared
         public List<string> Assemblies { get; set; } = new List<string>();
         public List<TypeBriefDto> TopTypes { get; set; } = new List<TypeBriefDto>();
         public List<string> Errors { get; set; } = new List<string>();
+
+        // Этап 1б — схема данных из классов *Reference
+        public bool SchemaDone { get; set; }
+        public int SchemaReferences { get; set; }
+        public int SchemaProperties { get; set; }
+        public int SchemaErrors { get; set; }
+        public string EngineModule { get; set; } = "";
     }
 
     public class TypeBriefDto

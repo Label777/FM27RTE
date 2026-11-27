@@ -52,12 +52,20 @@ namespace FM27RTE.Plugin
                 .ToArray();
         }
 
-        public bool RunInBackground()
+        public List<Assembly> Assemblies { get; private set; } = new List<Assembly>();
+
+        /// <param name="withSchema">Этап 1б: дополнительно вызвать статические методы классов *Reference и выгрузить схему данных.</param>
+        public bool RunInBackground(bool withSchema = false)
         {
             if (Interlocked.CompareExchange(ref _running, 1, 0) != 0) return false;
             Task.Run(() =>
             {
-                try { Run(); }
+                try
+                {
+                    Run();
+                    if (withSchema)
+                        new SchemaDumper(_log, _outFolder).Run(Assemblies, Summary);
+                }
                 catch (Exception ex) { _log.LogError("[FM27 RTE] Исследование упало: " + ex); }
                 finally { Volatile.Write(ref _running, 0); }
             });
@@ -81,6 +89,7 @@ namespace FM27RTE.Plugin
             Directory.CreateDirectory(_outFolder);
 
             var assemblies = LoadGameAssemblies(summary);
+            Assemblies = assemblies;
             var allNames = new List<string>();
             var matched = new List<(TypeDetailDto detail, TypeBriefDto brief)>();
             int shortNames = 0;
@@ -163,7 +172,7 @@ namespace FM27RTE.Plugin
             return result;
         }
 
-        private static IEnumerable<Type> SafeGetTypes(Assembly asm, ResearchSummaryDto summary)
+        internal static IEnumerable<Type> SafeGetTypes(Assembly asm, ResearchSummaryDto summary)
         {
             try { return asm.GetTypes(); }
             catch (ReflectionTypeLoadException ex)
@@ -186,7 +195,7 @@ namespace FM27RTE.Plugin
             return s;
         }
 
-        private static TypeDetailDto Describe(Type t, string asmName)
+        internal static TypeDetailDto Describe(Type t, string asmName)
         {
             var d = new TypeDetailDto
             {

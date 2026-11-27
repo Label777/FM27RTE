@@ -261,7 +261,7 @@ public partial class MainWindow : Window
         string? err;
         try { err = await _client.RunResearchAsync(conn); }
         catch (Exception ex) { err = "плагин не ответил: " + ex.Message; }
-        ResearchInfo.Text = err ?? "Исследование запущено. Обычно это занимает до минуты…";
+        ResearchInfo.Text = err ?? "Исследование запущено: классы игры и схема данных. Обычно это занимает до минуты…";
         if (err != null) return;
         for (int i = 0; i < 120; i++)
         {
@@ -298,6 +298,10 @@ public partial class MainWindow : Window
         ResearchInfo.Text =
             $"{s.StartedAt}: сборок {s.AssembliesScanned}, типов {s.TotalTypes}, подходящих {s.MatchedTypes}, " +
             $"{s.Seconds} с.{(s.LooksObfuscated ? " ⚠ Похоже, имена классов обфусцированы." : "")}" +
+            (s.SchemaDone
+                ? $" Схема данных: классов {s.SchemaReferences}, свойств {s.SchemaProperties}" +
+                  (s.SchemaErrors > 0 ? $", ошибок {s.SchemaErrors}" : "") + "."
+                : " Схема данных ещё не выгружена — нажмите «Запустить исследование».") +
             (s.Errors.Count > 0 ? $" Ошибок: {s.Errors.Count} (см. report.md)." : "");
         TypesList.ItemsSource = s.TopTypes;
     }

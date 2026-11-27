@@ -19,7 +19,7 @@ namespace FM27RTE.Plugin
                     return HttpResponseData.Json(_p.BuildStatus());
 
                 case "POST /api/research/run":
-                    return _p.Scanner.RunInBackground()
+                    return _p.Scanner.RunInBackground(withSchema: true)
                         ? HttpResponseData.Json(_p.BuildStatus(), 202)
                         : HttpResponseData.Error("Исследование уже идёт", 409);
 
