@@ -8,6 +8,7 @@ public class AppSettings
     public string? GamePath { get; set; }
     public string BepInExUrl { get; set; } = Installer.DefaultBepInExUrl;
     public string UpdateRepo { get; set; } = "Label777/FM27RTE";
+    public bool AutoUpdate { get; set; } = true;
 
     private static string FilePath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "FM27RTE", "settings.json");

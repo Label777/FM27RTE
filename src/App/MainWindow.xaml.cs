@@ -38,9 +38,19 @@ public partial class MainWindow : Window
         }
         UpdateGameText();
 
+        var args = Environment.GetCommandLineArgs();
+        var updIdx = Array.IndexOf(args, "--updated");
+        if (updIdx >= 0)
+        {
+            VersionText.Text += " — обновлено ✓";
+            UpdateText.Text = $"Программа обновлена до версии {UpdateChecker.Current.ToString(3)}.";
+        }
+        AutoUpdateBox.IsChecked = _settings.AutoUpdate;
+
         _timer.Tick += async (_, _) => await RefreshStatusAsync();
         _timer.Start();
         _ = RefreshStatusAsync();
+        if (_settings.AutoUpdate) _ = CheckAndUpdateAsync(manual: false);
     }
 
     private string? Game => _settings.GamePath;
@@ -97,6 +107,21 @@ public partial class MainWindow : Window
             StPlugin.Text = "Плагин: нет связи";
             DotSave.Fill = Brushes.Gray;
             StSave.Text = "Сейв: неизвестно";
+        }
+
+        // Плагин в игре обновляем сами, как только игра закрыта.
+        if (Game != null && !_busy)
+        {
+            if (running)
+            {
+                if (Updater.PluginUpdatePending(Game))
+                    PluginUpdateText.Text = "Есть новый плагин — он установится сам, когда вы закроете игру.";
+            }
+            else
+            {
+                Updater.TryUpdatePlugin(Game, out var plugMsg);
+                if (plugMsg.Length > 0) PluginUpdateText.Text = plugMsg;
+            }
         }
 
         InstallBtn.IsEnabled = UninstallBtn.IsEnabled = !_busy && Game != null && !running;
@@ -398,28 +423,64 @@ public partial class MainWindow : Window
     }
 
     // ---------- обновления ----------
-    private async void CheckUpdates_Click(object sender, RoutedEventArgs e)
+    private bool _updating;
+
+    private async void CheckUpdates_Click(object sender, RoutedEventArgs e) => await CheckAndUpdateAsync(manual: true);
+
+    private async void UpdateNow_Click(object sender, RoutedEventArgs e)
     {
-        UpdateText.Text = "Проверяю…";
+        if (_update != null) await InstallUpdateAsync(_update);
+    }
+
+    private void AutoUpdate_Changed(object sender, RoutedEventArgs e)
+    {
+        _settings.AutoUpdate = AutoUpdateBox.IsChecked == true;
+        _settings.Save();
+    }
+
+    private async Task CheckAndUpdateAsync(bool manual)
+    {
+        if (_updating) return;
+        if (manual) UpdateText.Text = "Проверяю…";
         try
         {
             _update = await UpdateChecker.CheckAsync(_settings.UpdateRepo);
-            if (_update == null) { UpdateText.Text = "Релизов пока нет."; return; }
             var cur = UpdateChecker.Current;
-            UpdateText.Text = _update.Latest > cur
-                ? $"Доступна версия {_update.Latest.ToString(3)} (у вас {cur.ToString(3)}). Автообновление появится на этапе 4 — пока скачайте архив со страницы релиза."
-                : $"У вас последняя версия ({cur.ToString(3)}).";
-            OpenReleaseBtn.IsEnabled = _update.Latest > cur;
+            if (_update == null || _update.Latest <= cur)
+            {
+                if (manual) UpdateText.Text = $"У вас последняя версия ({cur.ToString(3)}).";
+                UpdateNowBtn.IsEnabled = false;
+                return;
+            }
+            UpdateNowBtn.IsEnabled = _update.ZipUrl != null;
+            UpdateText.Text = $"Доступна версия {_update.Latest.ToString(3)} (у вас {cur.ToString(3)}).";
+            if (!manual && _update.ZipUrl != null) await InstallUpdateAsync(_update);
         }
         catch (Exception ex)
         {
-            UpdateText.Text = "Не удалось проверить: " + ex.Message;
+            if (manual) UpdateText.Text = "Не удалось проверить обновления: " + ex.Message;
         }
     }
 
-    private void OpenRelease_Click(object sender, RoutedEventArgs e)
+    private async Task InstallUpdateAsync(UpdateInfo info)
     {
-        if (_update != null) Process.Start(new ProcessStartInfo(_update.PageUrl) { UseShellExecute = true });
+        if (_updating) return;
+        _updating = true;
+        UpdateNowBtn.IsEnabled = false;
+        var log = new Progress<string>(m => { UpdateText.Text = m; VersionText.Text = m; });
+        try
+        {
+            await Updater.PrepareAndLaunchAsync(info, log);
+            await Task.Delay(300);
+            Application.Current.Shutdown();
+        }
+        catch (Exception ex)
+        {
+            UpdateText.Text = "Не удалось обновиться: " + ex.Message;
+            VersionText.Text = "версия " + UpdateChecker.Current.ToString(3);
+            _updating = false;
+            UpdateNowBtn.IsEnabled = true;
+        }
     }
 
     private static void OpenFolder(string? path)

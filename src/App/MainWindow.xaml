@@ -113,10 +113,14 @@
             <!-- Обновления -->
             <StackPanel x:Name="PageUpdates" Visibility="Collapsed">
                 <TextBlock Text="Обновления" Style="{StaticResource H1}"/>
-                <TextBlock x:Name="UpdateText" Style="{StaticResource Hint}" Text="Проверка новых версий на GitHub."/>
+                <TextBlock Style="{StaticResource Hint}" Text="Программа сама проверяет GitHub при запуске. Если вышла новая версия — скачивает её, заменяет себя и перезапускается. Плагин в игре обновляется автоматически, как только игра закрыта."/>
+                <CheckBox x:Name="AutoUpdateBox" Content="Обновлять автоматически при запуске" Foreground="{StaticResource Text}"
+                          Margin="0,0,0,12" Checked="AutoUpdate_Changed" Unchecked="AutoUpdate_Changed"/>
+                <TextBlock x:Name="UpdateText" Style="{StaticResource Hint}" Text=""/>
+                <TextBlock x:Name="PluginUpdateText" Style="{StaticResource Hint}" Text=""/>
                 <WrapPanel>
                     <Button Content="Проверить обновления" Style="{StaticResource PrimaryBtn}" Click="CheckUpdates_Click"/>
-                    <Button x:Name="OpenReleaseBtn" Content="Открыть страницу релиза" Style="{StaticResource Btn}" Click="OpenRelease_Click" IsEnabled="False"/>
+                    <Button x:Name="UpdateNowBtn" Content="Обновить сейчас" Style="{StaticResource Btn}" Click="UpdateNow_Click" IsEnabled="False"/>
                 </WrapPanel>
             </StackPanel>
         </Grid>
