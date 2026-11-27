@@ -76,6 +76,26 @@
                         <Button Content="Открыть папку с отчётом" Style="{StaticResource Btn}" Click="OpenResearchFolder_Click"/>
                         <Button Content="Собрать архив для отправки" Style="{StaticResource Btn}" Click="ZipResearch_Click"/>
                     </WrapPanel>
+                    <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,4,0,8">
+                        <StackPanel>
+                            <TextBlock Text="Поиск игрока в памяти движка (этап 2)" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                            <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6" Text="Откройте в игре профиль любого своего игрока. Впишите его имя и ВСЕ атрибуты по порядку, как на экране (технические, ментальные, физические), числами через пробел. Затем нажмите «Искать в памяти» и после завершения — «Собрать архив для отправки»."/>
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="110"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                <TextBlock Text="Имя игрока:" VerticalAlignment="Center"/>
+                                <TextBox x:Name="MemNameBox" Grid.Column="1" Padding="6,4" Background="{StaticResource Bg}" Foreground="{StaticResource Text}" BorderBrush="{StaticResource Line}"/>
+                            </Grid>
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="110"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                <TextBlock Text="Атрибуты:" VerticalAlignment="Center"/>
+                                <TextBox x:Name="MemValuesBox" Grid.Column="1" Padding="6,4" Background="{StaticResource Bg}" Foreground="{StaticResource Text}" BorderBrush="{StaticResource Line}"/>
+                            </Grid>
+                            <WrapPanel>
+                                <Button x:Name="MemSearchBtn" Content="Искать в памяти" Style="{StaticResource PrimaryBtn}" Click="MemSearch_Click"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="MemInfo" Style="{StaticResource Hint}" Margin="0,4,0,0"/>
+                        </StackPanel>
+                    </Border>
                     <TextBlock x:Name="ConnectionHint" Foreground="#E0B040" TextWrapping="Wrap" Margin="0,4,0,4"/>
                     <TextBlock x:Name="ResearchInfo" Style="{StaticResource Hint}" Margin="0,4,0,8"/>
                 </StackPanel>

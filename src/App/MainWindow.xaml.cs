@@ -274,6 +274,44 @@ public partial class MainWindow : Window
 
     private async void LoadResearch_Click(object sender, RoutedEventArgs e) => await LoadResearchAsync(quiet: false);
 
+    private async void MemSearch_Click(object sender, RoutedEventArgs e)
+    {
+        if (Game == null || _status == null || RteClient.ReadConnection(Game) is not { } conn)
+        {
+            MemInfo.Text = "Нет связи с плагином. " + Diagnose(RteClient.IsGameRunning(Game));
+            return;
+        }
+        var values = MemValuesBox.Text.Trim();
+        var count = values.Split(new[] { ' ', ',', ';' }, StringSplitOptions.RemoveEmptyEntries).Length;
+        if (count < 4 && string.IsNullOrWhiteSpace(MemNameBox.Text))
+        {
+            MemInfo.Text = "Впишите имя игрока и/или минимум 4 атрибута (лучше все).";
+            return;
+        }
+        MemSearchBtn.IsEnabled = false;
+        try
+        {
+            string? err;
+            try { err = await _client.RunMemoryAsync(conn, values, MemNameBox.Text.Trim()); }
+            catch (Exception ex) { err = "плагин не ответил: " + ex.Message; }
+            if (err != null) { MemInfo.Text = err; return; }
+            MemInfo.Text = "Поиск идёт. Это может занять до пары минут — игру не закрывайте.";
+            for (int i = 0; i < 600; i++)
+            {
+                await Task.Delay(1000);
+                var st = await _client.GetStatusAsync(conn);
+                if (st == null) continue;
+                MemInfo.Text = st.MemoryMessage + (st.MemoryRunning ? $" ({i + 1} с)" : "");
+                if (!st.MemoryRunning) break;
+            }
+            MemInfo.Text += " Теперь нажмите «Собрать архив для отправки».";
+        }
+        finally
+        {
+            MemSearchBtn.IsEnabled = true;
+        }
+    }
+
     private async Task LoadResearchAsync(bool quiet)
     {
         ResearchSummaryDto? s = null;

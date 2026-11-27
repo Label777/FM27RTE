@@ -36,6 +36,9 @@ namespace FM27RTE.Shared
         /// <summary>null — пока неизвестно (этап 2).</summary>
         public bool? SaveLoaded { get; set; }
         public bool WriteEnabled { get; set; }
+        public bool MemoryRunning { get; set; }
+        public bool MemoryDone { get; set; }
+        public string MemoryMessage { get; set; } = "";
         public string Message { get; set; } = "";
     }
 
@@ -89,6 +92,13 @@ namespace FM27RTE.Shared
         public bool IsStatic { get; set; }
         public bool CanWrite { get; set; }
         public bool EntryPointCandidate { get; set; }
+    }
+
+    /// <summary>Запрос на поиск в памяти движка: атрибуты игрока (1–20) и/или имя.</summary>
+    public class MemoryRequestDto
+    {
+        public string Values { get; set; } = "";
+        public string Name { get; set; } = "";
     }
 
     public class ErrorDto

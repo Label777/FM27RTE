@@ -53,6 +53,16 @@ public class RteClient
         return err?.Error ?? resp.StatusCode.ToString();
     }
 
+    public async Task<string?> RunMemoryAsync(PluginConnection c, string values, string name)
+    {
+        var req = Req(HttpMethod.Post, c, "/api/memory/run");
+        req.Content = JsonContent.Create(new MemoryRequestDto { Values = values, Name = name }, options: RteProtocol.Json);
+        using var resp = await _http.SendAsync(req);
+        if (resp.IsSuccessStatusCode) return null;
+        var err = await resp.Content.ReadFromJsonAsync<ErrorDto>(RteProtocol.Json);
+        return err?.Error ?? resp.StatusCode.ToString();
+    }
+
     public async Task<ResearchSummaryDto?> GetResearchAsync(PluginConnection c)
     {
         using var resp = await _http.SendAsync(Req(HttpMethod.Get, c, "/api/research"));

@@ -23,6 +23,16 @@ namespace FM27RTE.Plugin
                         ? HttpResponseData.Json(_p.BuildStatus(), 202)
                         : HttpResponseData.Error("Исследование уже идёт", 409);
 
+                case "POST /api/memory/run":
+                {
+                    MemoryRequestDto req = null;
+                    try { req = System.Text.Json.JsonSerializer.Deserialize<MemoryRequestDto>(r.Body ?? "", RteProtocol.Json); } catch { }
+                    req ??= new MemoryRequestDto();
+                    return _p.Memory.RunInBackground(req.Values, req.Name)
+                        ? HttpResponseData.Json(_p.BuildStatus(), 202)
+                        : HttpResponseData.Error("Поиск в памяти уже идёт", 409);
+                }
+
                 case "GET /api/research":
                     return _p.Scanner.Summary != null
                         ? HttpResponseData.Json(_p.Scanner.Summary)
