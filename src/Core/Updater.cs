@@ -84,16 +84,10 @@ try {{
   Write-Log 'Обновление до {version}: жду закрытия программы'
   try {{ Wait-Process -Id {pid} -Timeout 60 -ErrorAction SilentlyContinue }} catch {{ }}
   Start-Sleep -Milliseconds 700
-  $ok = $false
-  for ($i = 0; $i -lt 20 -and -not $ok; $i++) {{
-    try {{
-      Get-ChildItem -LiteralPath {Q(src)} -Force | Copy-Item -Destination {Q(dst)} -Recurse -Force
-      $ok = $true
-    }} catch {{
-      Write-Log ('Повтор копирования: ' + $_.Exception.Message)
-      Start-Sleep -Seconds 1
-    }}
-  }}
+  # robocopy есть в любой Windows: сам повторяет попытки, если файл ещё занят. Код < 8 — успех.
+  & robocopy.exe {Q(src)} {Q(dst)} /E /R:20 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+  $ok = $LASTEXITCODE -lt 8
+  Write-Log ('robocopy: код ' + $LASTEXITCODE)
   if ($ok) {{ Write-Log 'Файлы обновлены' }} else {{ Write-Log 'ОШИБКА: не удалось заменить файлы' }}
   Start-Process -FilePath (Join-Path {Q(dst)} 'FM27RTE.exe') -ArgumentList '--updated', '{version}'
 }} catch {{
