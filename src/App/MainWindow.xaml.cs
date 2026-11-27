@@ -68,12 +68,16 @@ public partial class MainWindow : Window
     private async Task RefreshStatusCoreAsync()
     {
         bool running = RteClient.IsGameRunning(Game);
+
+        // Пытаемся достучаться до плагина всегда, когда есть его конфиг:
+        // определение процесса игры может ошибаться, а ответ плагина — нет.
+        _status = null;
+        if (Game != null && RteClient.ReadConnection(Game) is { } conn)
+            _status = await _client.GetStatusAsync(conn);
+        if (_status != null) running = true;
+
         DotGame.Fill = running ? Green : Red;
         StGame.Text = Game == null ? "Игра: папка не выбрана" : running ? "Игра: запущена" : "Игра: не запущена";
-
-        _status = null;
-        if (Game != null && running && RteClient.ReadConnection(Game) is { } conn)
-            _status = await _client.GetStatusAsync(conn);
 
         if (_status != null)
         {
@@ -90,16 +94,32 @@ public partial class MainWindow : Window
         else
         {
             DotPlugin.Fill = running ? Yellow : Red;
-            StPlugin.Text = running
-                ? (Game != null && Installer.IsPluginInstalled(Game) ? "Плагин: ждёт загрузки игры…" : "Плагин: не установлен")
-                : "Плагин: нет связи";
+            StPlugin.Text = "Плагин: нет связи";
             DotSave.Fill = Brushes.Gray;
             StSave.Text = "Сейв: неизвестно";
         }
 
         InstallBtn.IsEnabled = UninstallBtn.IsEnabled = !_busy && Game != null && !running;
-        RunResearchBtn.IsEnabled = _status != null && !_status.ResearchRunning;
+        RunResearchBtn.IsEnabled = _status == null || !_status.ResearchRunning;
+        ConnectionHint.Text = _status != null ? "" : "Нет связи с плагином: " + Diagnose(running);
         UpdateGameDetails(running);
+    }
+
+    /// <summary>Объясняет простыми словами, почему нет связи с плагином.</summary>
+    private string Diagnose(bool running)
+    {
+        if (Game == null) return "не выбрана папка игры (раздел «Игра»).";
+        if (!Installer.IsBepInExInstalled(Game)) return "BepInEx не установлен — нажмите «Установка» → «Установить в игру».";
+        if (!Installer.IsPluginInstalled(Game)) return "плагин не установлен — нажмите «Установка» → «Установить в игру».";
+        if (!running) return "игра не запущена (или не опознана). Запустите игру и дождитесь главного меню.";
+        if (!Installer.IsInteropGenerated(Game))
+            return "BepInEx ещё готовит interop-сборки (первый запуск долгий) или не смог запуститься в этой версии игры. " +
+                   "Подождите пару минут; если не помогло — нажмите «Собрать архив для отправки» и пришлите его.";
+        if (RteClient.ReadConnection(Game) == null)
+            return "BepInEx запустился, но плагин FM27 RTE не загрузился (нет его конфига). " +
+                   "Нажмите «Собрать архив для отправки» и пришлите архив — в логе будет причина.";
+        return "плагин загрузился, но не отвечает (возможно, занят порт). " +
+               "Нажмите «Собрать архив для отправки» и пришлите архив.";
     }
 
     private void UpdateGameDetails(bool running)
@@ -208,8 +228,14 @@ public partial class MainWindow : Window
     // ---------- исследование ----------
     private async void RunResearch_Click(object sender, RoutedEventArgs e)
     {
-        if (Game == null || RteClient.ReadConnection(Game) is not { } conn) return;
-        var err = await _client.RunResearchAsync(conn);
+        if (Game == null || _status == null || RteClient.ReadConnection(Game) is not { } conn)
+        {
+            ResearchInfo.Text = "Не могу запустить: нет связи с плагином. " + Diagnose(RteClient.IsGameRunning(Game));
+            return;
+        }
+        string? err;
+        try { err = await _client.RunResearchAsync(conn); }
+        catch (Exception ex) { err = "плагин не ответил: " + ex.Message; }
         ResearchInfo.Text = err ?? "Исследование запущено. Обычно это занимает до минуты…";
         if (err != null) return;
         for (int i = 0; i < 120; i++)
@@ -290,29 +316,85 @@ public partial class MainWindow : Window
 
     private void ZipResearch_Click(object sender, RoutedEventArgs e)
     {
-        var folder = ResearchFolder();
-        if (folder == null || !Directory.Exists(folder))
+        if (Game == null)
         {
-            ResearchInfo.Text = "Папки research ещё нет — сначала запустите исследование.";
+            ResearchInfo.Text = "Сначала выберите папку игры (раздел «Игра»).";
             return;
         }
         var desktop = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
-        var zip = Path.Combine(desktop, $"FM27RTE_research_{DateTime.Now:yyyyMMdd_HHmm}.zip");
+        var zip = Path.Combine(desktop, $"FM27RTE_report_{DateTime.Now:yyyyMMdd_HHmm}.zip");
         var tmp = Path.Combine(Path.GetTempPath(), "fm27rte_zip_" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tmp);
-        foreach (var f in Directory.GetFiles(folder)) File.Copy(f, Path.Combine(tmp, Path.GetFileName(f)));
-        var bepLog = Path.Combine(Game!, "BepInEx", "LogOutput.log");
-        if (File.Exists(bepLog))
+        try
         {
-            // Лог может быть занят игрой — читаем с общим доступом.
-            using var src = new FileStream(bepLog, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            using var dst = File.Create(Path.Combine(tmp, "LogOutput.log"));
-            src.CopyTo(dst);
+            var folder = ResearchFolder();
+            if (folder != null && Directory.Exists(folder))
+            {
+                var dst = Path.Combine(tmp, "research");
+                Directory.CreateDirectory(dst);
+                foreach (var f in Directory.GetFiles(folder)) CopyShared(f, Path.Combine(dst, Path.GetFileName(f)));
+            }
+            CopyShared(Path.Combine(Game, "BepInEx", "LogOutput.log"), Path.Combine(tmp, "LogOutput.log"));
+            CopyShared(Path.Combine(Game, "BepInEx", "ErrorLog.log"), Path.Combine(tmp, "ErrorLog.log"));
+            CopyShared(Path.Combine(Game, "doorstop_config.ini"), Path.Combine(tmp, "doorstop_config.ini"));
+            File.WriteAllText(Path.Combine(tmp, "diagnostics.txt"), BuildDiagnostics());
+            ZipFile.CreateFromDirectory(tmp, zip);
+            ResearchInfo.Text = "Архив сохранён на рабочий стол: " + Path.GetFileName(zip) + ". Пришлите его в чат.";
+            Process.Start("explorer.exe", $"/select,\"{zip}\"");
         }
-        ZipFile.CreateFromDirectory(tmp, zip);
-        Directory.Delete(tmp, true);
-        ResearchInfo.Text = "Архив сохранён на рабочий стол: " + Path.GetFileName(zip) + ". Пришлите его в чат.";
-        Process.Start("explorer.exe", $"/select,\"{zip}\"");
+        catch (Exception ex)
+        {
+            ResearchInfo.Text = "Не удалось собрать архив: " + ex.Message;
+        }
+        finally
+        {
+            try { Directory.Delete(tmp, true); } catch { }
+        }
+    }
+
+    private static void CopyShared(string src, string dst)
+    {
+        if (!File.Exists(src)) return;
+        // Файл может быть занят игрой — читаем с общим доступом.
+        using var a = new FileStream(src, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var b = File.Create(dst);
+        a.CopyTo(b);
+    }
+
+    private string BuildDiagnostics()
+    {
+        var g = Game!;
+        bool running = RteClient.IsGameRunning(g) || _status != null;
+        var sb = new StringBuilder();
+        sb.AppendLine($"FM27 RTE {UpdateChecker.Current.ToString(3)}, {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+        sb.AppendLine($"Windows: {Environment.OSVersion}");
+        sb.AppendLine($"Папка игры: {g}");
+        sb.AppendLine($"Проверка папки: {GameLocator.Validate(g).Message}");
+        sb.AppendLine($"Игра запущена: {YesNo(running)}");
+        sb.AppendLine($"Связь с плагином: {(_status != null ? "есть" : "нет — " + Diagnose(running))}");
+        sb.AppendLine();
+        sb.AppendLine("Файлы в корне игры:");
+        foreach (var f in Directory.GetFileSystemEntries(g).OrderBy(x => x))
+            sb.AppendLine("  " + Path.GetFileName(f) + (Directory.Exists(f) ? "\\" : ""));
+        foreach (var sub in new[] { "core", "plugins", "plugins\\FM27RTE", "config", "interop" })
+        {
+            var d = Path.Combine(g, "BepInEx", sub);
+            sb.AppendLine();
+            sb.AppendLine($"BepInEx\\{sub}: " + (Directory.Exists(d) ? "" : "нет папки"));
+            if (!Directory.Exists(d)) continue;
+            var entries = Directory.GetFileSystemEntries(d).OrderBy(x => x).ToList();
+            foreach (var f in entries.Take(sub == "interop" ? 15 : 60))
+                sb.AppendLine("  " + Path.GetFileName(f));
+            if (entries.Count > (sub == "interop" ? 15 : 60)) sb.AppendLine($"  … всего {entries.Count}");
+        }
+        var cfg = RteClient.ConfigPath(g);
+        sb.AppendLine();
+        sb.AppendLine("Конфиг плагина: " + (File.Exists(cfg) ? "есть" : "нет"));
+        if (File.Exists(cfg))
+            foreach (var line in File.ReadAllLines(cfg))
+                if (!line.TrimStart().StartsWith("Token", StringComparison.OrdinalIgnoreCase))
+                    sb.AppendLine("  " + line);
+        return sb.ToString();
     }
 
     // ---------- обновления ----------

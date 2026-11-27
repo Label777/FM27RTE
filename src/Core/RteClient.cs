@@ -70,14 +70,19 @@ public class RteClient
     /// <summary>Запущена ли игра из указанной папки.</summary>
     public static bool IsGameRunning(string? game)
     {
-        if (string.IsNullOrEmpty(game)) return false;
-        var exe = GameLocator.Validate(game).ExePath;
-        if (exe == null) return false;
-        var name = Path.GetFileNameWithoutExtension(exe);
+        if (string.IsNullOrEmpty(game) || !Directory.Exists(game)) return false;
         try
         {
-            foreach (var p in Process.GetProcessesByName(name))
-                using (p) return true;
+            // Проверяем все exe из папки игры: имя exe у FM27 может отличаться от ожидаемого.
+            foreach (var exe in Directory.GetFiles(game, "*.exe"))
+            {
+                var name = Path.GetFileNameWithoutExtension(exe);
+                if (name.StartsWith("UnityCrashHandler", StringComparison.OrdinalIgnoreCase)) continue;
+                var procs = Process.GetProcessesByName(name);
+                bool any = procs.Length > 0;
+                foreach (var p in procs) p.Dispose();
+                if (any) return true;
+            }
         }
         catch { }
         return false;

@@ -76,6 +76,7 @@
                         <Button Content="Открыть папку с отчётом" Style="{StaticResource Btn}" Click="OpenResearchFolder_Click"/>
                         <Button Content="Собрать архив для отправки" Style="{StaticResource Btn}" Click="ZipResearch_Click"/>
                     </WrapPanel>
+                    <TextBlock x:Name="ConnectionHint" Foreground="#E0B040" TextWrapping="Wrap" Margin="0,4,0,4"/>
                     <TextBlock x:Name="ResearchInfo" Style="{StaticResource Hint}" Margin="0,4,0,8"/>
                 </StackPanel>
                 <Grid>

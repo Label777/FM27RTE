@@ -12,7 +12,7 @@ namespace FM27RTE.Plugin
     [BepInPlugin(RteProtocol.PluginGuid, RteProtocol.PluginName, PluginVersion)]
     public class Plugin : BasePlugin
     {
-        public const string PluginVersion = "0.1.0";
+        public const string PluginVersion = "0.1.1";
 
         internal static Plugin Instance { get; private set; }
 
