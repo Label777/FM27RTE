@@ -10,7 +10,14 @@
     <RootNamespace>FM27RTE.App</RootNamespace>
     <!-- Позволяет собирать и на не-Windows машинах (CI, Linux). -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <!-- Иконка: янтарная «лупа скаута» с разметкой поля (исходники — Assets/icon.svg и icon-small.svg) -->
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\app.ico" />
+    <Resource Include="Assets\logo.png" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Core\FM27RTE.Core.csproj" />

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFC95C"/><stop offset="1" stop-color="#F0A82A"/>
+    </linearGradient>
+    <clipPath id="lens"><circle cx="108" cy="108" r="58"/></clipPath>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#g)"/>
+  <!-- линза с разметкой поля -->
+  <circle cx="108" cy="108" r="58" fill="#1A1306"/>
+  <g clip-path="url(#lens)" stroke="#F5B83D" stroke-width="7" fill="none" stroke-linecap="round">
+    <line x1="108" y1="40" x2="108" y2="176"/>
+    <circle cx="108" cy="108" r="20"/>
+    <rect x="40" y="82" width="26" height="52"/>
+    <rect x="150" y="82" width="26" height="52"/>
+  </g>
+  <circle cx="108" cy="108" r="58" fill="none" stroke="#1A1306" stroke-width="16"/>
+  <!-- ручка лупы -->
+  <line x1="152" y1="152" x2="204" y2="204" stroke="#1A1306" stroke-width="28" stroke-linecap="round"/>
+</svg>
