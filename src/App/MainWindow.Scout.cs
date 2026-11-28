@@ -23,6 +23,7 @@ public partial class MainWindow
     private string[] _attrNames = Array.Empty<string>();
     private string[] _attrGroups = Array.Empty<string>();
     private readonly List<DataGridColumn> _attrColumns = new();
+    private readonly List<DataGridColumn> _infoColumns = new();   // зарплата, контракт, форма — только в «Основном»
     private readonly DispatcherTimer _scoutFilterTimer = new() { Interval = TimeSpan.FromMilliseconds(220) };
     private string _scoutGroup = "Основное";
     private string _scoutLoadedAt = "";
@@ -90,10 +91,15 @@ public partial class MainWindow
         {
             if (e.Key == Key.Enter && ScoutGrid.SelectedItem is ScoutRow r) { e.Handled = true; await OpenInEditorAsync(r.Id); }
         };
-        SizeChanged += (_, _) => ScoutSideCol.Width = new GridLength(ActualWidth < 1250 ? 0 : 312);
+        SizeChanged += (_, _) => UpdateScoutSide();
         ScoutMyClub.ToolTip = string.IsNullOrEmpty(_settings.MyClub) ? "Сначала укажите свой клуб в редакторе (блок «Трансфер»)" : "Мой клуб: " + _settings.MyClub;
         ShowScoutCard(null);
+        UpdateScoutSide();
     }
+
+    /// <summary>Быстрая карточка справа — только когда база загружена и окно достаточно широкое.</summary>
+    private void UpdateScoutSide() =>
+        ScoutSideCol.Width = new GridLength(_scoutAll == null || ActualWidth < 1250 ? 0 : 312);
 
     private static string RoleTitle(string r) => r switch
     {
@@ -152,8 +158,10 @@ public partial class MainWindow
             _scoutView = new ListCollectionView(rows) { Filter = ScoutPredicate };
             _scoutView.CustomSort = new ScoutComparer((a, b) => a.Ca.CompareTo(b.Ca), desc: true);
             ScoutGrid.ItemsSource = _scoutView;
+            ApplyScoutFilter();
             foreach (var c in ScoutGrid.Columns) c.SortDirection = (string)c.Header == "CA" ? ListSortDirection.Descending : null;
             ScoutEmpty.Visibility = Visibility.Collapsed;
+            UpdateScoutSide();
             ScoutLoadBtnText.Text = "Обновить базу";
             ScoutSummary.Text = $"{rows.Count:N0} игроков · дата в игре {res.GameDate} · прочитано за {res.ElapsedMs / 1000.0:0.0} с в {_scoutLoadedAt}";
             DotSave.Fill = Green;
@@ -206,13 +214,18 @@ public partial class MainWindow
         ((Style)nameCol.ElementStyle).Setters.Add(new Setter(TextBlock.FontWeightProperty, FontWeights.SemiBold));
         ScoutGrid.Columns.Add(nameCol);
         ScoutGrid.Columns.Add(TextCol("Возр.", "Age", 56, "Age", right: true));
-        ScoutGrid.Columns.Add(TextCol("Клуб", "Club", 150, "Club", fg: muted));
+        var clubCol = TextCol("Клуб", "Club", 150, "Club", fg: muted);
+        clubCol.Width = new DataGridLength(1, DataGridLengthUnitType.Star);
+        clubCol.MinWidth = 110;
+        ScoutGrid.Columns.Add(clubCol);
         ScoutGrid.Columns.Add(TextCol("Позиции", "Pos", 120, "Pos"));
         ScoutGrid.Columns.Add(TextCol("CA", "Ca", 52, "Ca", right: true, conv: new AbilityBrushConverter(), tip: "Текущие способности"));
         ScoutGrid.Columns.Add(TextCol("PA", "Pa", 52, "Pa", right: true, conv: new AbilityBrushConverter(), tip: "Потенциал"));
-        ScoutGrid.Columns.Add(TextCol("Зарплата", "WageText", 80, "Wage", right: true, fg: muted, tip: "£ в неделю"));
-        ScoutGrid.Columns.Add(TextCol("Контракт", "Until", 90, "Until", fg: muted, tip: "Контракт до"));
-        ScoutGrid.Columns.Add(TextCol("Форма", "Cond", 58, "Cond", right: true, tip: "Физическая форма, %"));
+        _infoColumns.Clear();
+        _infoColumns.Add(TextCol("Зарплата", "WageText", 80, "Wage", right: true, fg: muted, tip: "£ в неделю"));
+        _infoColumns.Add(TextCol("Контракт", "Until", 90, "Until", fg: muted, tip: "Контракт до"));
+        _infoColumns.Add(TextCol("Форма", "Cond", 62, "Cond", right: true, tip: "Физическая форма, %"));
+        foreach (var c in _infoColumns) ScoutGrid.Columns.Add(c);
         for (int i = 0; i < _attrKeys.Length; i++)
         {
             var key = _attrKeys[i];
@@ -227,6 +240,8 @@ public partial class MainWindow
 
     private void ShowAttrGroup()
     {
+        // В группах атрибутов прячем зарплату/контракт/форму, чтобы атрибуты стояли рядом с CA/PA без прокрутки вбок
+        foreach (var c in _infoColumns) c.Visibility = _scoutGroup == "Основное" ? Visibility.Visible : Visibility.Collapsed;
         for (int i = 0; i < _attrColumns.Count; i++)
         {
             var g = _attrGroups[i];
@@ -276,7 +291,7 @@ public partial class MainWindow
 
     private string[] _qVariants = Array.Empty<string>();
     private string[] _clubVariants = Array.Empty<string>();
-    private int _ageMin, _ageMax, _caMin, _paMin, _roleMask;
+    private int _ageMin, _ageMax = 99, _caMin, _paMin, _roleMask;
     private bool _onlyMine, _women;
     private string _myClubNorm = "";
 
@@ -409,6 +424,13 @@ public partial class MainWindow
             var p = await _client.GetPlayerAsync(conn, id);
             if (p == null) return;
             ShowPage("PagePlayers");
+            var brief = new PlayerBriefDto { Id = p.Id, Name = $"{p.FirstName} {p.LastName}".Trim(), Club = p.Club, Ca = p.Ca, Pa = p.Pa,
+                                             BirthDate = p.BirthDate, IsStaff = p.IsStaff, Kind = p.IsStaff ? "Персонал" : "Игрок" };
+            PlayerSearchBox.Text = brief.Name;
+            PlayersList.SelectionChanged -= PlayersList_SelectionChanged;
+            PlayersList.ItemsSource = new List<PlayerBriefDto> { brief };
+            PlayersList.SelectedIndex = 0;
+            PlayersList.SelectionChanged += PlayersList_SelectionChanged;
             ShowPlayerCard(p);
         }
         catch (Exception ex)

@@ -120,12 +120,15 @@
                                 <CheckBox x:Name="ScoutWomen" Content="Женские команды" Margin="0,0,12,0" Click="ScoutFilter_Changed"/>
                                 <Button Style="{StaticResource GhostBtn}" Content="Сбросить" Margin="0" Padding="10,5" Click="ScoutReset_Click"/>
                             </StackPanel>
-                            <WrapPanel VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="Позиции" Foreground="{StaticResource Muted}" Width="66" VerticalAlignment="Center"/>
                                 <StackPanel x:Name="ScoutRoles" Orientation="Horizontal"/>
-                                <Border Width="1" Height="20" Background="{StaticResource LineStrong}" Margin="8,0,14,0"/>
-                                <StackPanel x:Name="ScoutColGroups" Orientation="Horizontal"/>
-                            </WrapPanel>
+                            </StackPanel>
                         </DockPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <TextBlock Text="Столбцы" Foreground="{StaticResource Muted}" Width="66" VerticalAlignment="Center"/>
+                            <StackPanel x:Name="ScoutColGroups" Orientation="Horizontal"/>
+                        </StackPanel>
                     </StackPanel>
                 </Border>
 

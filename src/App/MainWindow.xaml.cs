@@ -30,6 +30,10 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        // Окно не больше рабочей области экрана: иначе строка статуса уходит под панель задач
+        var work = SystemParameters.WorkArea;
+        Width = Math.Min(Width, work.Width - 24);
+        Height = Math.Min(Height, work.Height - 24);
         VersionText.Text = "версия " + UpdateChecker.Current.ToString(3);
         InitScout();
 
@@ -615,7 +619,7 @@ public partial class MainWindow : Window
         var row = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
         var q = new TextBox { Width = 200, Margin = new Thickness(0, 0, 8, 8), VerticalContentAlignment = VerticalAlignment.Center, ToolTip = "Название клуба (можно часть: «Барс», «Liverpool»)" };
         var find = new Button { Content = IconText("\uE721", "Найти клуб"), Style = (Style)FindResource("Btn") };
-        var combo = new ComboBox { Width = 330, Margin = new Thickness(8, 0, 8, 8), IsEnabled = false };
+        var combo = new ComboBox { Width = 270, Margin = new Thickness(0, 0, 8, 8), IsEnabled = false };
         var go = new Button { Content = IconText("\uE72A", "Перевести"), Style = (Style)FindResource("Btn"), IsEnabled = false };
         var setMine = new Button { Content = IconText("\uE734", "Это мой клуб"), Style = (Style)FindResource("Btn"), IsEnabled = false, Margin = new Thickness(8, 0, 0, 0) };
         row.Children.Add(q); row.Children.Add(find); row.Children.Add(combo); row.Children.Add(go); row.Children.Add(setMine);
