@@ -168,8 +168,7 @@ namespace FM27RTE.Plugin
                         ulong ta = ulong.Parse(tm.Id, NumberStyles.HexNumber);
                         var sq = Transfers.Squad(ta);
                         ulong b = sq?.b ?? 0;
-                        var heap = b != 0 ? TransferService.HeapOf(b, out var bs) : IntPtr.Zero;
-                        sb.AppendLine($"  0x{tm.Id}  {tm.Club} | игроков {tm.Players} | сила {tm.Strength} | состав 0x{b:X} cap {(sq == null ? 0 : (int)((sq.Value.c - sq.Value.b) / 8))} | куча {(heap == IntPtr.Zero ? "НЕ найдена" : $"0x{(long)heap:X}")}");
+                        sb.AppendLine($"  0x{tm.Id}  {tm.Club} | игроков {tm.Players} | сила {tm.Strength} | состав 0x{b:X} cap {(sq == null ? 0 : (int)((sq.Value.c - sq.Value.b) / 8))}");
                     }
                     break;
                 case "inst": Inst(t[1], Int(t, 2, 10), sb); break;

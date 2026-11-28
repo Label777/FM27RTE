@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using System.Runtime.InteropServices;
 using FM27RTE.Shared;
 
 namespace FM27RTE.Plugin
@@ -23,6 +22,7 @@ namespace FM27RTE.Plugin
         public const string TeamClass = "db::TEAM";
         public const string HumanClass = "db::HUMAN_NON_PLAYER";
         public const int TeamClub = 0x30;
+        public const int TeamUid = 0x0C;         // u32: у мужских клубов маленький, у женских ≈ 2 млрд
         public const int TeamSquad = 0x38;       // begin, +0x40 end, +0x48 capacity
         public const int TeamCaptain = 0x88;     // → игрок + 0x288 (база PERSON)
         public const int TeamViceCaptain = 0x90;
@@ -40,32 +40,6 @@ namespace FM27RTE.Plugin
 
         public TransferService(MemoryScanner mem, PlayerReader reader) { _mem = mem; _reader = reader; }
 
-        // ---------- WinAPI: кучи процесса ----------
-        [DllImport("kernel32.dll")] private static extern uint GetProcessHeaps(uint count, IntPtr[] heaps);
-        [DllImport("kernel32.dll")] private static extern bool HeapValidate(IntPtr heap, uint flags, IntPtr mem);
-        [DllImport("kernel32.dll")] private static extern UIntPtr HeapSize(IntPtr heap, uint flags, IntPtr mem);
-        [DllImport("kernel32.dll")] private static extern IntPtr HeapAlloc(IntPtr heap, uint flags, UIntPtr bytes);
-
-        /// <summary>Куча процесса, которой принадлежит блок ptr (ptr — начало блока), или IntPtr.Zero.</summary>
-        internal static IntPtr HeapOf(ulong ptr, out ulong size)
-        {
-            size = 0;
-            var heaps = new IntPtr[256];
-            uint n = GetProcessHeaps((uint)heaps.Length, heaps);
-            for (int i = 0; i < Math.Min(n, (uint)heaps.Length); i++)
-            {
-                try
-                {
-                    if (!HeapValidate(heaps[i], 0, (IntPtr)(long)ptr)) continue;
-                    size = (ulong)HeapSize(heaps[i], 0, (IntPtr)(long)ptr);
-                    if (size == ulong.MaxValue || size == 0) continue;
-                    return heaps[i];
-                }
-                catch { }
-            }
-            return IntPtr.Zero;
-        }
-
         // ---------- чтение ----------
         private static ulong Ptr(ulong a) => MemoryScanner.ReadQword(a, out var v) ? v : 0;
 
@@ -77,6 +51,9 @@ namespace FM27RTE.Plugin
         }
 
         internal bool IsTeam(ulong t) => IsClass(t, TeamClass);
+
+        internal static bool IsWomen(ulong team) =>
+            MemoryScanner.ReadBytes(team + TeamUid, 4) is byte[] b && BitConverter.ToUInt32(b, 0) >= 0x7000_0000;
 
         internal string ClubName(ulong team)
         {
@@ -152,7 +129,7 @@ namespace FM27RTE.Plugin
                     if (norm.Length > 0 && !PlayerReader.Normalize(name).Contains(norm) && !PlayerReader.Normalize(shortName).Contains(norm)) continue;
                     var best = g.Select(t => (t.team, s: Strength(t.team))).OrderByDescending(x => x.s.strength).First();
                     if (best.s.players == 0) continue;
-                    res.Add(new TeamBriefDto { Id = $"{best.team:X}", Club = name, Players = best.s.players, Strength = best.s.strength });
+                    res.Add(new TeamBriefDto { Id = $"{best.team:X}", Club = name + (IsWomen(best.team) ? " (жен.)" : ""), Players = best.s.players, Strength = best.s.strength });
                     if (res.Count >= 400) break;
                 }
                 return res.OrderByDescending(x => x.Strength).Take(max).ToList();
@@ -203,6 +180,47 @@ namespace FM27RTE.Plugin
                 throw new InvalidOperationException($"Не удалось записать по адресу 0x{addr:X}");
         }
 
+        /// <summary>
+        /// Записать список в буфер [b, c) и (если keepHeader=false) заголовок вектора команды (begin/end/cap).
+        /// Хвост буфера обнуляется.
+        /// </summary>
+        private static void WriteList(ulong team, ulong b, ulong c, List<ulong> list, bool keepHeader)
+        {
+            int cap = (int)((c - b) / 8);
+            if (list.Count > cap) throw new InvalidOperationException("Внутренняя ошибка: список не помещается в буфер");
+            var data = new byte[cap * 8];
+            for (int i = 0; i < list.Count; i++) BitConverter.GetBytes(list[i]).CopyTo(data, i * 8);
+            if (cap > 0 && !MemoryScanner.WriteBytes(b, data)) throw new InvalidOperationException("Не удалось записать состав");
+            var hdr = new byte[24];
+            BitConverter.GetBytes(b).CopyTo(hdr, 0);
+            BitConverter.GetBytes(b + (ulong)(list.Count * 8)).CopyTo(hdr, 8);
+            BitConverter.GetBytes(c).CopyTo(hdr, 16);
+            if (keepHeader)
+            {
+                if (!MemoryScanner.WriteBytes(team + TeamSquad + 8, hdr.Skip(8).Take(8).ToArray())) throw new InvalidOperationException("Не удалось записать состав");
+            }
+            else if (!MemoryScanner.WriteBytes(team + TeamSquad, hdr)) throw new InvalidOperationException("Не удалось записать состав");
+        }
+
+        /// <summary>Команда-донор буфера: ёмкость ≥ need, а её состав помещается в буфер ёмкостью capDst. Берём самый маленький подходящий.</summary>
+        private (ulong team, ulong b, ulong c, List<ulong> list)? FindDonor(ulong from, ulong to, int need, ulong capDst)
+        {
+            (ulong, ulong, ulong, List<ulong>)? best = null;
+            ulong bestCap = ulong.MaxValue;
+            foreach (var (team, _) in Teams())
+            {
+                if (team == from || team == to) continue;
+                var sq = Squad(team);
+                if (sq == null || sq.Value.b == 0) continue;
+                ulong cap = (sq.Value.c - sq.Value.b) / 8;
+                if (cap < (ulong)need || (ulong)sq.Value.list.Count > capDst || cap >= bestCap) continue;
+                if (!sq.Value.list.All(x => _reader.IsPlayer(x))) continue;
+                best = (team, sq.Value.b, sq.Value.c, sq.Value.list);
+                bestCap = cap;
+            }
+            return best;
+        }
+
         /// <summary>Перевод. Возвращает (старая команда, новая команда). Бросает исключение до любой записи, если что-то не сходится.</summary>
         public (ulong from, ulong to, string how) Transfer(ulong p, ulong to)
         {
@@ -227,55 +245,39 @@ namespace FM27RTE.Plugin
                 if (idx < 0) throw new InvalidOperationException("Игрок не найден в составе своей команды — перевод не выполнен.");
                 if (dst.list.Contains(p)) throw new InvalidOperationException("Игрок уже числится в составе новой команды.");
 
-                // Готовим новый буфер состава новой команды, если места нет.
+                if (IsWomen(from) != IsWomen(to))
+                    throw new ArgumentException("Нельзя переводить между мужской и женской командой.");
+
+                var srcRest = src.list.Where(x => x != p).ToList();
+                var dstNew = dst.list.Concat(new[] { p }).ToList();
                 string how;
-                ulong newBuf = 0, newCap = 0;
-                if (dst.e < dst.c) how = "место в составе было";
-                else
+                if (dst.e < dst.c)
                 {
-                    if (dst.b == 0) throw new InvalidOperationException("У команды назначения пустой состав без памяти — перевод не выполнен.");
-                    var heap = HeapOf(dst.b, out var blk);
-                    if (heap == IntPtr.Zero)
-                        throw new InvalidOperationException("Не удалось расширить состав новой команды (память игры устроена иначе) — перевод не выполнен.");
-                    int n = dst.list.Count;
-                    int cap = Math.Max(n + 8, n * 3 / 2);
-                    var mem = HeapAlloc(heap, 0x8 /* HEAP_ZERO_MEMORY */, (UIntPtr)(ulong)(cap * 8));
-                    if (mem == IntPtr.Zero) throw new InvalidOperationException("Нет памяти для расширения состава.");
-                    newBuf = (ulong)(long)mem;
-                    newCap = newBuf + (ulong)(cap * 8);
-                    var copy = MemoryScanner.ReadBytes(dst.b, n * 8);
-                    if (copy == null || !MemoryScanner.WriteBytes(newBuf, copy))
-                        throw new InvalidOperationException("Не удалось подготовить новый буфер состава.");
-                    how = $"состав расширен до {cap}";
-                }
-
-                // 1) убираем из старого состава: сдвиг хвоста и end − 8
-                int count = src.list.Count;
-                if (idx < count - 1)
-                {
-                    var tail = MemoryScanner.ReadBytes(src.b + (ulong)((idx + 1) * 8), (count - idx - 1) * 8);
-                    if (tail == null || !MemoryScanner.WriteBytes(src.b + (ulong)(idx * 8), tail))
-                        throw new InvalidOperationException("Не удалось изменить состав старой команды.");
-                }
-                W64(src.e - 8, 0);
-                W64(from + TeamSquad + 8, src.e - 8);
-
-                // 2) добавляем в новый состав
-                if (newBuf == 0)
-                {
-                    W64(dst.e, p);
-                    W64(to + TeamSquad + 8, dst.e + 8);
+                    how = "в составе было место";
+                    WriteList(from, src.b, src.c, srcRest, keepHeader: true);
+                    WriteList(to, dst.b, dst.c, dstNew, keepHeader: true);
                 }
                 else
                 {
-                    ulong end = newBuf + (ulong)(dst.list.Count * 8);
-                    W64(end, p);
-                    var hdr = new byte[24];
-                    BitConverter.GetBytes(newBuf).CopyTo(hdr, 0);
-                    BitConverter.GetBytes(end + 8).CopyTo(hdr, 8);
-                    BitConverter.GetBytes(newCap).CopyTo(hdr, 16);
-                    if (!MemoryScanner.WriteBytes(to + TeamSquad, hdr)) throw new InvalidOperationException("Не удалось записать новый состав.");
-                    // старый буфер не освобождаем: на него могут ещё смотреть, утечка — несколько сотен байт
+                    // Состав новой команды заполнен. Память под составы выделяет собственный распределитель игры —
+                    // расширить «свой» буфер нельзя. Поэтому меняемся буферами с командой, у которой буфер больше:
+                    // все буферы остаются выделенными игрой, у каждого вектора — правильная ёмкость.
+                    ulong capDst = (dst.c - dst.b) / 8, capSrc = (src.c - src.b) / 8;
+                    if (src.b != 0 && capSrc >= (ulong)dstNew.Count && capDst >= (ulong)srcRest.Count)
+                    {
+                        how = "обмен буферами со старой командой";
+                        WriteList(to, src.b, src.c, dstNew, keepHeader: false);
+                        WriteList(from, dst.b, dst.c, srcRest, keepHeader: false);
+                    }
+                    else
+                    {
+                        var donor = FindDonor(from, to, dstNew.Count, capDst)
+                            ?? throw new InvalidOperationException("Не нашёл, как расширить состав новой команды — перевод не выполнен.");
+                        how = $"обмен буферами с «{ClubName(donor.team)}»";
+                        WriteList(from, src.b, src.c, srcRest, keepHeader: true);
+                        WriteList(to, donor.b, donor.c, dstNew, keepHeader: false);
+                        WriteList(donor.team, dst.b, dst.c, donor.list, keepHeader: false);
+                    }
                 }
 
                 // 3) ссылки игрока и контракта

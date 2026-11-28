@@ -591,16 +591,20 @@ public partial class MainWindow : Window
         box.Child = stack;
         stack.Children.Add(new TextBlock { Text = "Трансфер", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6) });
 
-        var mine = new Button { Content = "🏠  Трансфер в мой клуб", Style = (Style)FindResource("PrimaryBtn"), HorizontalAlignment = HorizontalAlignment.Left };
-        mine.Click += async (_, _) => await DoTransferAsync(p, "", null);
-        stack.Children.Add(mine);
+        var mineRow = new StackPanel { Orientation = Orientation.Horizontal };
+        var mine = new Button { Content = "🏠  Трансфер в мой клуб", Style = (Style)FindResource("PrimaryBtn") };
+        var mineInfo = new TextBlock { Foreground = muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0),
+            Text = string.IsNullOrEmpty(_settings.MyClub) ? "мой клуб ещё не выбран" : "мой клуб: " + _settings.MyClub };
+        mineRow.Children.Add(mine); mineRow.Children.Add(mineInfo);
+        stack.Children.Add(mineRow);
 
         var row = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
         var q = new TextBox { Width = 200, Margin = new Thickness(0, 0, 8, 0), VerticalContentAlignment = VerticalAlignment.Center, ToolTip = "Название клуба (можно часть: «Барс», «Liverpool»)" };
         var find = new Button { Content = "🔎  Найти клуб", Style = (Style)FindResource("Btn") };
         var combo = new ComboBox { Width = 330, Margin = new Thickness(8, 0, 8, 0), IsEnabled = false };
         var go = new Button { Content = "➡  Перевести", Style = (Style)FindResource("Btn"), IsEnabled = false };
-        row.Children.Add(q); row.Children.Add(find); row.Children.Add(combo); row.Children.Add(go);
+        var setMine = new Button { Content = "⭐  Это мой клуб", Style = (Style)FindResource("Btn"), IsEnabled = false, Margin = new Thickness(8, 0, 0, 0) };
+        row.Children.Add(q); row.Children.Add(find); row.Children.Add(combo); row.Children.Add(go); row.Children.Add(setMine);
         stack.Children.Add(row);
         var hint = new TextBlock { Foreground = muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0),
             Text = "Контракт (зарплата, срок) сохраняется, деньги клубам не переводятся. Делайте перевод, когда игра стоит на паузе (не во время обработки дня). Отменить можно в «Журнале»." };
@@ -615,7 +619,7 @@ public partial class MainWindow : Window
             {
                 var teams = await _client.FindTeamsAsync(conn, q.Text.Trim()) ?? new List<TeamBriefDto>();
                 combo.ItemsSource = teams.Select(t => new ComboBoxItem { Content = $"{t.Club}  ·  игроков {t.Players}", Tag = t }).ToList();
-                combo.IsEnabled = go.IsEnabled = teams.Count > 0;
+                combo.IsEnabled = go.IsEnabled = setMine.IsEnabled = teams.Count > 0;
                 if (teams.Count > 0) combo.SelectedIndex = 0;
                 hint.Text = teams.Count == 0 ? "Клубы не найдены." : $"Найдено клубов: {teams.Count}. Выберите и нажмите «Перевести».";
             }
@@ -624,6 +628,35 @@ public partial class MainWindow : Window
         }
         find.Click += async (_, _) => await Search();
         q.KeyDown += async (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) await Search(); };
+        setMine.Click += (_, _) =>
+        {
+            if ((combo.SelectedItem as ComboBoxItem)?.Tag is not TeamBriefDto t) return;
+            _settings.MyClub = t.Club;
+            _settings.Save();
+            mineInfo.Text = "мой клуб: " + t.Club;
+            hint.Text = $"Запомнил: ваш клуб — «{t.Club}». Теперь работает кнопка «Трансфер в мой клуб».";
+        };
+        mine.Click += async (_, _) =>
+        {
+            if (string.IsNullOrEmpty(_settings.MyClub))
+            {
+                hint.Text = "Сначала один раз укажите свой клуб: введите его название, нажмите «Найти клуб», выберите его и нажмите «⭐ Это мой клуб».";
+                q.Focus();
+                return;
+            }
+            if (Game == null || RteClient.ReadConnection(Game) is not { } conn) return;
+            mine.IsEnabled = false;
+            hint.Text = "Ищу ваш клуб… (первый поиск может занять до минуты)";
+            try
+            {
+                var teams = await _client.FindTeamsAsync(conn, _settings.MyClub.Replace(" (жен.)", "")) ?? new List<TeamBriefDto>();
+                var my = teams.FirstOrDefault(t => t.Club == _settings.MyClub);
+                if (my == null) { hint.Text = $"Клуб «{_settings.MyClub}» не найден в памяти игры. Выберите свой клуб заново."; return; }
+                await DoTransferAsync(p, my.Id, my.Club);
+            }
+            catch (Exception ex) { hint.Text = "Ошибка: " + ex.Message; }
+            finally { mine.IsEnabled = true; }
+        };
         go.Click += async (_, _) =>
         {
             if ((combo.SelectedItem as ComboBoxItem)?.Tag is TeamBriefDto t) await DoTransferAsync(p, t.Id, t.Club);
@@ -636,18 +669,12 @@ public partial class MainWindow : Window
         if (Game == null || RteClient.ReadConnection(Game) is not { } conn) return;
         try
         {
-            if (string.IsNullOrEmpty(teamId))
-            {
-                var my = await _client.GetMyTeamAsync(conn);
-                if (my == null) { _cardStatus!.Text = "Не удалось определить ваш клуб — найдите его в поиске клуба ниже."; return; }
-                clubName = my.Club;
-            }
             var name = $"{p.FirstName} {p.LastName}".Trim();
             if (MessageBox.Show(this, $"Перевести {name} из «{p.Club}» в «{clubName}»?\n\nКонтракт сохранится, деньги не списываются. Отменить можно в «Журнале».",
                     "FM27 RTE — трансфер", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
             if (!AskBackup()) return;
             var res = await _client.TransferAsync(conn, p.Id, teamId);
-            var msg = $"Готово: {name} → «{res?.Record?.NewValue ?? clubName}». Обновите экран в FM (откройте состав заново). Не забудьте сохранить игру.";
+            var msg = $"Готово: {name} → «{res?.Record?.NewValue ?? clubName}». Откройте состав в FM заново, чтобы увидеть изменения. Не забудьте сохранить игру.";
             if (res?.Player != null) ShowPlayerCard(res.Player, msg); else _cardStatus!.Text = msg;
         }
         catch (Exception ex) { _cardStatus!.Text = "Перевод не выполнен: " + ex.Message; }
