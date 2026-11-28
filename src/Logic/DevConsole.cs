@@ -442,23 +442,45 @@ namespace FM27RTE.Plugin
             ulong p = FindPlayer(q, sb);
             if (p == 0) return;
             var list = new List<(string, ulong, byte[])>();
+            var seen = new HashSet<ulong>();
             var self = MemoryScanner.ReadBytes(p, 0x3C8);
             if (self == null) { sb.AppendLine("Не читается"); return; }
             list.Add(("игрок", p, self));
+            seen.Add(p);
+
+            bool IsHeap(ulong v) => v >= 0x10000000000 && v <= 0x7FFF_FFFF_FFFF
+                                    && !(v >= _mem.ModuleBase && v < _mem.ModuleBase + _mem.ModuleSize);
+
+            // Уровень 1: всё, на что ссылается игрок; уровень 2: всё, на что ссылаются они (кроме больших общих объектов).
+            var level1 = new List<(string label, ulong addr, byte[] data)>();
             for (int off = 0; off + 8 <= self.Length; off += 8)
             {
                 ulong v = BitConverter.ToUInt64(self, off);
-                if (v < 0x10000000000 || v > 0x7FFF_FFFF_FFFF) continue;
-                if (v >= _mem.ModuleBase && v < _mem.ModuleBase + _mem.ModuleSize) continue;
-                if (v >= p && v < p + 0x3C8) continue;
+                if (!IsHeap(v) || (v >= p && v < p + 0x3C8) || !seen.Add(v)) continue;
                 var d = MemoryScanner.ReadBytes(v, 0x300) ?? MemoryScanner.ReadBytes(v, 0x80);
                 if (d == null) continue;
                 MemoryScanner.ReadQword(v, out var vt);
                 int c = _mem.FindVtable(vt);
-                list.Add(($"[+{off:X3}] {(c >= 0 ? _mem.ClassNames[c] : "данные")}", v, d));
+                if (c >= 0 && (_mem.ClassNames[c].Contains("TEAM") || _mem.ClassNames[c].Contains("CLUB") || _mem.ClassNames[c].Contains("NATION")))
+                    continue; // общие для многих игроков — шум
+                var lbl = $"[+{off:X3}] {(c >= 0 ? _mem.ClassNames[c] : "данные")}";
+                list.Add((lbl, v, d));
+                level1.Add((lbl, v, d));
+            }
+            foreach (var (lbl, v, d) in level1)
+            {
+                for (int off = 0; off + 8 <= Math.Min(d.Length, 0x200); off += 8)
+                {
+                    ulong w = BitConverter.ToUInt64(d, off);
+                    if (!IsHeap(w) || !seen.Add(w)) continue;
+                    var d2 = MemoryScanner.ReadBytes(w, 0x100) ?? MemoryScanner.ReadBytes(w, 0x40);
+                    if (d2 == null) continue;
+                    list.Add(($"{lbl} → [+{off:X3}]", w, d2));
+                    if (list.Count > 600) break;
+                }
             }
             _deep[PlayerReader.Normalize(q)] = list;
-            sb.AppendLine($"Глубокий снимок 0x{p:X}: объектов {list.Count}. Продвиньте игру и выполните diffdeep {q}");
+            sb.AppendLine($"Глубокий снимок (2 уровня) 0x{p:X}: объектов {list.Count}. Измените что-то в игре и выполните diffdeep {q}");
         }
 
         private void DiffDeep(string q, StringBuilder sb)
