@@ -169,6 +169,8 @@ namespace FM27RTE.Plugin
 
                 WriteClassList(scan.counts);
                 report.Append(BuildInstancesSection(scan.counts, scan.samples));
+                Message = "Ищу игрока по атрибутам…";
+                report.Append(BuildPlayerMatchSection(values));
                 report.Append(BuildValueSection(values, scan.rawHits, scan.x5Hits));
                 report.Append(BuildNameSection(name, scan.nameHits));
             }
@@ -309,9 +311,15 @@ namespace FM27RTE.Plugin
             public int Span;
         }
 
+        /// <summary>Адреса всех объектов db::PLAYING_DATA (игровые данные игрока: позиции и атрибуты 1–100).</summary>
+        private readonly List<ulong> _playingData = new List<ulong>();
+        private int _playingIdx = -1;
+
         private (long bytes, int regions, int[] counts, List<ulong>[] samples, List<ValueHit> rawHits, List<ValueHit> x5Hits, List<ulong> nameHits)
             ScanHeap(List<int> values, string name)
         {
+            _playingIdx = _classIndex.TryGetValue("db::PLAYING_DATA", out var pdi) ? pdi : -1;
+            _playingData.Clear();
             int classes = _classNames.Count;
             var counts = new int[classes];
             var samples = new List<ulong>[classes];
@@ -376,6 +384,7 @@ namespace FM27RTE.Plugin
                             // перекрытие чанков: не считаем повторно хвост предыдущего
                             if (off > 0 && i * 8 < Window) continue;
                             counts[cls]++;
+                            if (cls == _playingIdx && _playingData.Count < 400_000) _playingData.Add(chunkAddr + (ulong)(i * 8));
                             var s = samples[cls] ??= new List<ulong>(4);
                             if (s.Count < 4) s.Add(chunkAddr + (ulong)(i * 8));
                         }
@@ -500,6 +509,97 @@ namespace FM27RTE.Plugin
                 sb.AppendLine($"### {_classNames[i]} — объектов: {counts[i]:N0}");
                 foreach (var a in (samples[i] ?? new List<ulong>()).Take(i == picked[0] ? 3 : 2))
                     sb.Append(Dump(a, 0x300, $"объект 0x{a:X}"));
+            }
+            sb.AppendLine();
+            return sb.ToString();
+        }
+
+        // ---------------- поиск игрока среди PLAYING_DATA ----------------
+
+        private const int PdOffset = 8;      // данные начинаются сразу после vtable
+        private const int PdLength = 0x58;   // позиции (~15 байт) + атрибуты (1–100)
+
+        /// <summary>Экранное значение атрибута 1–20 из внутреннего 1–100.</summary>
+        internal static int Display(int internalValue) => Math.Max(1, Math.Min(20, (internalValue + 2) / 5));
+
+        /// <summary>Сколько введённых значений нашлось среди байтов (каждый байт используется один раз, допуск ±1 по экрану).</summary>
+        internal static int MatchScore(byte[] data, List<int> values, out int exact)
+        {
+            var used = new bool[data.Length];
+            int score = 0;
+            exact = 0;
+            // сначала точные совпадения по экранному значению, затем ±1 (на случай другого округления)
+            var left = new List<int>();
+            foreach (var v in values)
+            {
+                int found = -1;
+                for (int k = 0; k < data.Length; k++)
+                    if (!used[k] && data[k] >= 1 && data[k] <= 100 && Display(data[k]) == v) { found = k; break; }
+                if (found >= 0) { used[found] = true; score++; exact++; }
+                else left.Add(v);
+            }
+            foreach (var v in left)
+                for (int k = 0; k < data.Length; k++)
+                    if (!used[k] && data[k] >= 1 && data[k] <= 100 && Math.Abs(Display(data[k]) - v) <= 1) { used[k] = true; score++; break; }
+            return score;
+        }
+
+        private string BuildPlayerMatchSection(List<int> values)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("## Поиск игрока среди db::PLAYING_DATA");
+            sb.AppendLine($"Объектов PLAYING_DATA: {_playingData.Count:N0}. Атрибутов введено: {values.Count}.");
+            if (values.Count < 4) { sb.AppendLine("Атрибуты не заданы — поиск пропущен."); sb.AppendLine(); return sb.ToString(); }
+
+            var scored = new List<(ulong addr, int score, int exact, byte[] data)>();
+            foreach (var a in _playingData)
+            {
+                var data = ReadBytes(a + PdOffset, PdLength);
+                if (data == null) continue;
+                int sc = MatchScore(data, values, out var ex);
+                scored.Add((a, sc, ex, data));
+            }
+            var top = scored.OrderByDescending(x => x.exact).ThenByDescending(x => x.score).Take(12).ToList();
+            sb.AppendLine();
+            sb.AppendLine("| # | PLAYING_DATA | точных | с допуском ±1 | владелец |");
+            sb.AppendLine("|---|---|---|---|---|");
+            int n = 1;
+            foreach (var t in top)
+            {
+                var owner = FindOwner(t.addr - 8, 0x800);
+                sb.AppendLine($"| {n++} | 0x{t.addr:X} | {t.exact}/{values.Count} | {t.score}/{values.Count} | " +
+                              (owner.cls != null ? $"{owner.cls} @0x{owner.obj:X}, PLAYING_DATA на +0x{t.addr - owner.obj:X}" : "?") + " |");
+            }
+
+            // Распределение очков: насколько лучший кандидат выделяется на фоне остальных.
+            var hist = scored.GroupBy(x => x.exact).OrderByDescending(g => g.Key).Take(8)
+                .Select(g => $"{g.Key}: {g.Count()}");
+            sb.AppendLine();
+            sb.AppendLine("Сколько объектов набрали N точных совпадений: " + string.Join(", ", hist));
+
+            foreach (var t in top.Take(3))
+            {
+                sb.AppendLine();
+                sb.AppendLine($"### Кандидат 0x{t.addr:X} — байты данных (смещение от PLAYING_DATA → внутреннее → экранное)");
+                sb.AppendLine("```");
+                for (int k = 0; k < t.data.Length; k++)
+                {
+                    sb.Append($"+{k + PdOffset:X2}={t.data[k],3}→{(t.data[k] >= 1 && t.data[k] <= 100 ? Display(t.data[k]).ToString() : "-"),2}  ");
+                    if (k % 8 == 7) sb.AppendLine();
+                }
+                sb.AppendLine();
+                sb.AppendLine("```");
+                // Подсказка к раскладке: какие смещения подходят для каждого введённого атрибута по порядку экрана.
+                sb.AppendLine("Атрибут № (как введён) = значение → подходящие смещения:");
+                for (int i = 0; i < values.Count; i++)
+                {
+                    var offs = Enumerable.Range(0, t.data.Length)
+                        .Where(k => t.data[k] >= 1 && t.data[k] <= 100 && Display(t.data[k]) == values[i])
+                        .Select(k => $"+{k + PdOffset:X2}");
+                    sb.AppendLine($"- №{i + 1} = {values[i]} → {string.Join(" ", offs)}");
+                }
+                var owner = FindOwner(t.addr - 8, 0x800);
+                if (owner.cls != null) sb.Append(Dump(owner.obj, 0x400, $"{owner.cls} @0x{owner.obj:X} целиком"));
             }
             sb.AppendLine();
             return sb.ToString();
