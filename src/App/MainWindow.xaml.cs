@@ -601,7 +601,7 @@ public partial class MainWindow : Window
         var row = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
         var q = new TextBox { Width = 200, Margin = new Thickness(0, 0, 8, 0), VerticalContentAlignment = VerticalAlignment.Center, ToolTip = "Название клуба (можно часть: «Барс», «Liverpool»)" };
         var find = new Button { Content = "🔎  Найти клуб", Style = (Style)FindResource("Btn") };
-        var combo = new ComboBox { Width = 330, Margin = new Thickness(8, 0, 8, 0), IsEnabled = false };
+        var combo = new ComboBox { Width = 330, Margin = new Thickness(8, 0, 8, 0), IsEnabled = false, Foreground = Brushes.Black };
         var go = new Button { Content = "➡  Перевести", Style = (Style)FindResource("Btn"), IsEnabled = false };
         var setMine = new Button { Content = "⭐  Это мой клуб", Style = (Style)FindResource("Btn"), IsEnabled = false, Margin = new Thickness(8, 0, 0, 0) };
         row.Children.Add(q); row.Children.Add(find); row.Children.Add(combo); row.Children.Add(go); row.Children.Add(setMine);
@@ -618,7 +618,7 @@ public partial class MainWindow : Window
             try
             {
                 var teams = await _client.FindTeamsAsync(conn, q.Text.Trim()) ?? new List<TeamBriefDto>();
-                combo.ItemsSource = teams.Select(t => new ComboBoxItem { Content = $"{t.Club}  ·  игроков {t.Players}", Tag = t }).ToList();
+                combo.ItemsSource = teams.Select(t => new ComboBoxItem { Content = $"{t.Club}  ·  игроков {t.Players}", Tag = t, Foreground = Brushes.Black }).ToList();
                 combo.IsEnabled = go.IsEnabled = setMine.IsEnabled = teams.Count > 0;
                 if (teams.Count > 0) combo.SelectedIndex = 0;
                 hint.Text = teams.Count == 0 ? "Клубы не найдены." : $"Найдено клубов: {teams.Count}. Выберите и нажмите «Перевести».";
