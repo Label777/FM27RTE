@@ -481,7 +481,7 @@ namespace FM27RTE.Plugin
 
         private static readonly string[] Interesting =
         {
-            "PERSON", "PLAYER", "STAFF", "NON_PLAYER", "HUMAN", "MANAGER", "CLUB", "TEAM", "CONTRACT",
+            "PERSON", "PLAYER", "PLAYING_DATA", "STAFF", "NON_PLAYER", "HUMAN", "MANAGER", "CLUB", "TEAM", "CONTRACT",
             "INJUR", "NATION", "FINANC", "ATTRIBUT", "MORALE", "HAPPINESS", "DATABASE", "WORLD", "GAME"
         };
 

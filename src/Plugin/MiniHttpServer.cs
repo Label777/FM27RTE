@@ -149,7 +149,32 @@ namespace FM27RTE.Plugin
                 if (c > 0) req.Headers[lines[i].Substring(0, c).Trim()] = lines[i].Substring(c + 1).Trim();
             }
 
-            if (req.Headers.TryGetValue("Content-Length", out var lenStr) && int.TryParse(lenStr, out var len) && len > 0)
+            if (req.Headers.TryGetValue("Transfer-Encoding", out var te) && te.IndexOf("chunked", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                var body = new MemoryStream();
+                while (true)
+                {
+                    var sizeLine = ReadLine(stream);
+                    if (sizeLine == null) return null;
+                    var semi = sizeLine.IndexOf(';');
+                    if (semi >= 0) sizeLine = sizeLine.Substring(0, semi);
+                    if (!int.TryParse(sizeLine.Trim(), System.Globalization.NumberStyles.HexNumber, null, out var size) || size < 0) return null;
+                    if (size == 0) { while (!string.IsNullOrEmpty(ReadLine(stream))) { } break; } // трейлеры до пустой строки
+                    if (body.Length + size > MaxBody) return null;
+                    var chunk = new byte[size];
+                    int got = 0;
+                    while (got < size)
+                    {
+                        int n = stream.Read(chunk, got, size - got);
+                        if (n <= 0) return null;
+                        got += n;
+                    }
+                    body.Write(chunk, 0, size);
+                    ReadLine(stream); // CRLF после куска
+                }
+                req.Body = Encoding.UTF8.GetString(body.ToArray());
+            }
+            else if (req.Headers.TryGetValue("Content-Length", out var lenStr) && int.TryParse(lenStr, out var len) && len > 0)
             {
                 if (len > MaxBody) return null;
                 var buf = new byte[len];
@@ -163,6 +188,19 @@ namespace FM27RTE.Plugin
                 req.Body = Encoding.UTF8.GetString(buf);
             }
             return req;
+        }
+
+        private static string ReadLine(Stream stream)
+        {
+            var sb = new StringBuilder();
+            while (sb.Length < 1024)
+            {
+                int b = stream.ReadByte();
+                if (b < 0) return sb.Length > 0 ? sb.ToString() : null;
+                if (b == '\n') return sb.ToString().TrimEnd('\r');
+                sb.Append((char)b);
+            }
+            return null;
         }
 
         private static void Write(Stream stream, HttpResponseData resp)

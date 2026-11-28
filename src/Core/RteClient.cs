@@ -56,7 +56,9 @@ public class RteClient
     public async Task<string?> RunMemoryAsync(PluginConnection c, string values, string name)
     {
         var req = Req(HttpMethod.Post, c, "/api/memory/run");
-        req.Content = JsonContent.Create(new MemoryRequestDto { Values = values, Name = name }, options: RteProtocol.Json);
+        // StringContent отправляет Content-Length (JsonContent шлёт chunked — мини-сервер плагина 0.1.6 его не понимал).
+        var json = System.Text.Json.JsonSerializer.Serialize(new MemoryRequestDto { Values = values, Name = name }, RteProtocol.Json);
+        req.Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
         using var resp = await _http.SendAsync(req);
         if (resp.IsSuccessStatusCode) return null;
         var err = await resp.Content.ReadFromJsonAsync<ErrorDto>(RteProtocol.Json);
