@@ -427,6 +427,24 @@ public partial class MainWindow : Window
         Info("UID", p.Uid.ToString());
 
         var wrap = new WrapPanel { Margin = new Thickness(0, 14, 0, 0) };
+        if (p.PositionsRaw.Count == 15)
+        {
+            var box = new StackPanel { Width = 270, Margin = new Thickness(0, 0, 18, 16) };
+            box.Children.Add(new TextBlock { Text = "Позиции (20 — родная)", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4) });
+            for (int i = 0; i < 15; i++)
+            {
+                var g = new Grid { Margin = new Thickness(0, 1, 0, 1) };
+                g.ColumnDefinitions.Add(new ColumnDefinition());
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(46) });
+                g.Children.Add(new TextBlock { Text = PositionNames[i], VerticalAlignment = VerticalAlignment.Center, Foreground = AttrBrush(p.PositionsRaw[i]) });
+                var tb = FieldBox("pos:" + i, p.PositionsRaw[i].ToString(), 40);
+                tb.FontWeight = FontWeights.SemiBold;
+                Grid.SetColumn(tb, 1);
+                g.Children.Add(tb);
+                box.Children.Add(g);
+            }
+            wrap.Children.Add(box);
+        }
         foreach (var grp in p.Attributes.GroupBy(a => a.Group))
         {
             var box = new StackPanel { Width = 270, Margin = new Thickness(0, 0, 18, 16) };
@@ -497,7 +515,8 @@ public partial class MainWindow : Window
             }
             catch (Exception ex)
             {
-                var name = field.StartsWith("attr:") ? _card.Attributes.FirstOrDefault(a => "attr:" + a.Key == field)?.Name ?? field : field;
+                var name = field.StartsWith("attr:") ? _card.Attributes.FirstOrDefault(a => "attr:" + a.Key == field)?.Name ?? field
+                         : field.StartsWith("pos:") && int.TryParse(field[4..], out var pi) && pi < PositionNames.Length ? PositionNames[pi] : field;
                 errors.Add($"{name}: {ex.Message}");
             }
         }
@@ -547,6 +566,14 @@ public partial class MainWindow : Window
         Directory.CreateDirectory(SaveBackup.BackupDir);
         OpenFolder(SaveBackup.BackupDir);
     }
+
+    private static readonly string[] PositionNames =
+    {
+        "Вратарь", "Либеро", "Защитник слева", "Защитник в центре", "Защитник справа",
+        "Опорный полузащитник", "Полузащитник слева", "Полузащитник в центре", "Полузащитник справа",
+        "Атакующий слева", "Атакующий в центре", "Атакующий справа", "Нападающий",
+        "Латераль слева", "Латераль справа"
+    };
 
     private static Brush AttrBrush(int v) => v >= 16 ? Green : v >= 11 ? Brushes.WhiteSmoke : v >= 6 ? Yellow : Red;
 

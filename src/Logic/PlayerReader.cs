@@ -31,7 +31,7 @@ namespace FM27RTE.Plugin
         public const int ContractPtr = 0x330;      // → db::FULL_CONTRACT
 
         // db::PLAYING_DATA (от его начала)
-        public const int Positions = 0x08;         // 15 байт 1–20
+        public const int Positions = 0x08;         // 15 байт 1–20, порядок — AttributeMap.PositionNames
         public const int AttributesStart = 0x17;   // 54 байта 1–100
 
         // db::TEAM
@@ -114,6 +114,23 @@ namespace FM27RTE.Plugin
         };
 
         public static int Display(int v) => Math.Max(1, Math.Min(20, (v + 2) / 5));
+
+        /// <summary>
+        /// Порядок байтов знания позиций. Определён по игрокам с известными позициями
+        /// (Лунин GK, Модрич DM/MC/AMC, Мбаппе AML/ST, крайние защитники с WBL/WBR).
+        /// </summary>
+        public static readonly string[] PositionNames =
+        {
+            "Вратарь", "Либеро", "Защитник слева", "Защитник в центре", "Защитник справа",
+            "Опорный полузащитник", "Полузащитник слева", "Полузащитник в центре", "Полузащитник справа",
+            "Атакующий слева", "Атакующий в центре", "Атакующий справа", "Нападающий",
+            "Латераль слева", "Латераль справа"
+        };
+
+        public static readonly string[] PositionShort =
+        {
+            "GK", "SW", "DL", "DC", "DR", "DM", "ML", "MC", "MR", "AML", "AMC", "AMR", "ST", "WBL", "WBR"
+        };
     }
 
     /// <summary>Этап 2: чтение игроков из памяти движка (только чтение).</summary>

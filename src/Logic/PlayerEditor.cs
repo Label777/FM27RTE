@@ -112,6 +112,20 @@ namespace FM27RTE.Plugin
                 };
             }
 
+            if (field.StartsWith("pos:"))
+            {
+                int idx = ParseInt(field.Substring(4), 0, 14, "Позиция");
+                var pname = AttributeMap.PositionNames[idx];
+                return new FieldTarget
+                {
+                    Address = p + Layout.PlayingData + Layout.Positions + (ulong)idx,
+                    Size = 1,
+                    Name = "Позиция: " + pname,
+                    Format = b => b[0].ToString(),
+                    Parse = (s, _) => new[] { (byte)ParseInt(s, 1, 20, pname) }
+                };
+            }
+
             switch (field)
             {
                 case "ca":
