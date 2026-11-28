@@ -27,6 +27,7 @@ namespace FM27RTE.Plugin
         internal TypeScanner Scanner { get; private set; }
         internal MemoryScanner Memory { get; private set; }
         internal DevConsole Dev { get; private set; }
+        internal PlayerReader Players { get; private set; }
 
         private MiniHttpServer _server;
 
@@ -59,6 +60,7 @@ namespace FM27RTE.Plugin
             Scanner = new TypeScanner(Log, ResearchFolder, Keywords.Value, ScanAllAssemblies.Value);
             Memory = new MemoryScanner(Log, ResearchFolder);
             Dev = new DevConsole(Memory, Log, ResearchFolder);
+            Players = new PlayerReader(Memory);
 
             try
             {
@@ -107,7 +109,7 @@ namespace FM27RTE.Plugin
                 BepInExVersion = bep,
                 ResearchDone = Scanner.Summary != null,
                 ResearchRunning = Scanner.IsRunning,
-                DataMapReady = false,
+                DataMapReady = true,
                 SaveLoaded = null,
                 WriteEnabled = false,
                 MemoryRunning = Memory.IsRunning,
@@ -119,7 +121,7 @@ namespace FM27RTE.Plugin
                     ? "Идёт исследование классов игры…"
                     : Scanner.Summary == null
                         ? "Исследование ещё не запускалось."
-                        : "Этап 1: исследование готово. Чтение игроков появится на этапе 2."
+                        : "Этап 2: поиск и карточка игрока (только чтение)."
             };
         }
     }

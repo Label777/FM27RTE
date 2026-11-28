@@ -108,6 +108,54 @@ namespace FM27RTE.Shared
         public string Commands { get; set; } = "";
     }
 
+    public class PlayerBriefDto
+    {
+        /// <summary>Адрес объекта в памяти игры (hex) — идентификатор на время сессии.</summary>
+        public string Id { get; set; } = "";
+        public uint Uid { get; set; }
+        public string Name { get; set; } = "";
+        public string Club { get; set; } = "";
+        public string BirthDate { get; set; } = "";
+        public int Ca { get; set; }
+        public int Pa { get; set; }
+    }
+
+    public class AttributeDto
+    {
+        public string Key { get; set; } = "";
+        public string Name { get; set; } = "";
+        public string Group { get; set; } = "";
+        public int Internal { get; set; }
+        public int Display { get; set; }
+    }
+
+    public class PlayerDto
+    {
+        public string Id { get; set; } = "";
+        public uint Uid { get; set; }
+        public string FirstName { get; set; } = "";
+        public string LastName { get; set; } = "";
+        public string CommonName { get; set; } = "";
+        public string FullName { get; set; } = "";
+        public string Club { get; set; } = "";
+        public string BirthDate { get; set; } = "";
+        public int Ca { get; set; }
+        public int Pa { get; set; }
+        public int WageWeekly { get; set; }
+        public string ContractStart { get; set; } = "";
+        public string ContractEnd { get; set; } = "";
+        public List<AttributeDto> Attributes { get; set; } = new List<AttributeDto>();
+        public List<int> PositionsRaw { get; set; } = new List<int>();
+    }
+
+    public class PlayerSearchResultDto
+    {
+        public int Total { get; set; }
+        public int Indexed { get; set; }
+        public double IndexSeconds { get; set; }
+        public List<PlayerBriefDto> Players { get; set; } = new List<PlayerBriefDto>();
+    }
+
     public class ErrorDto
     {
         public string Error { get; set; } = "";

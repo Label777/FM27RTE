@@ -11,6 +11,8 @@ public record PluginConnection(int Port, string Token);
 public class RteClient
 {
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(3) };
+    // Первый поиск строит индекс игроков (сканирование памяти) — нужен запас по времени.
+    private readonly HttpClient _slow = new() { Timeout = TimeSpan.FromSeconds(90) };
 
     public static string ConfigPath(string game) =>
         Path.Combine(game, "BepInEx", "config", RteProtocol.PluginGuid + ".cfg");
@@ -74,6 +76,29 @@ public class RteClient
         if (resp.IsSuccessStatusCode) return null;
         var err = await resp.Content.ReadFromJsonAsync<ErrorDto>(RteProtocol.Json);
         return err?.Error ?? resp.StatusCode.ToString();
+    }
+
+    public async Task<PlayerSearchResultDto?> SearchPlayersAsync(PluginConnection c, string query, bool rebuild = false)
+    {
+        using var resp = await _slow.SendAsync(Req(HttpMethod.Get, c,
+            "/api/players?max=200&q=" + Uri.EscapeDataString(query) + (rebuild ? "&rebuild=1" : "")));
+        if (!resp.IsSuccessStatusCode)
+        {
+            var err = await resp.Content.ReadFromJsonAsync<ErrorDto>(RteProtocol.Json);
+            throw new InvalidOperationException(err?.Error ?? resp.StatusCode.ToString());
+        }
+        return await resp.Content.ReadFromJsonAsync<PlayerSearchResultDto>(RteProtocol.Json);
+    }
+
+    public async Task<PlayerDto?> GetPlayerAsync(PluginConnection c, string id)
+    {
+        using var resp = await _slow.SendAsync(Req(HttpMethod.Get, c, "/api/player?id=" + Uri.EscapeDataString(id)));
+        if (!resp.IsSuccessStatusCode)
+        {
+            var err = await resp.Content.ReadFromJsonAsync<ErrorDto>(RteProtocol.Json);
+            throw new InvalidOperationException(err?.Error ?? resp.StatusCode.ToString());
+        }
+        return await resp.Content.ReadFromJsonAsync<PlayerDto>(RteProtocol.Json);
     }
 
     public async Task<ResearchSummaryDto?> GetResearchAsync(PluginConnection c)

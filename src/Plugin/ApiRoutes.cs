@@ -1,3 +1,4 @@
+using System;
 using FM27RTE.Shared;
 
 namespace FM27RTE.Plugin
@@ -53,11 +54,24 @@ namespace FM27RTE.Plugin
                     return d != null ? HttpResponseData.Json(d) : HttpResponseData.Error("Тип не найден: " + name, 404);
 
                 case "GET /api/players":
+                {
+                    r.Query.TryGetValue("q", out var q);
+                    int max = r.Query.TryGetValue("max", out var m) && int.TryParse(m, out var mm) ? Math.Clamp(mm, 1, 500) : 100;
+                    bool rebuild = r.Query.TryGetValue("rebuild", out var rb) && rb == "1";
+                    return HttpResponseData.Json(_p.Players.Search(q ?? "", max, rebuild));
+                }
+
                 case "GET /api/player":
+                {
+                    r.Query.TryGetValue("id", out var id);
+                    var pl = _p.Players.Get(id ?? "");
+                    return pl != null ? HttpResponseData.Json(pl) : HttpResponseData.Error("Игрок не найден (возможно, объект в памяти сменился — повторите поиск)", 404);
+                }
+
                 case "POST /api/edit":
                 case "POST /api/undo":
                     return HttpResponseData.Error(
-                        "Карта данных игры ещё не построена. Чтение появится на этапе 2, запись — на этапе 3.", 501);
+                        "Запись появится на этапе 3.", 501);
 
                 default:
                     return HttpResponseData.Error("Нет такого метода: " + r.Method + " " + r.Path, 404);

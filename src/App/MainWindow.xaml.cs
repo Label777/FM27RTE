@@ -278,6 +278,125 @@ public partial class MainWindow : Window
 
     private async void LoadResearch_Click(object sender, RoutedEventArgs e) => await LoadResearchAsync(quiet: false);
 
+    // ---------- игроки ----------
+    private bool _searching;
+
+    private async void PlayerSearch_Click(object sender, RoutedEventArgs e) => await SearchPlayersAsync(rebuild: false);
+    private async void PlayerRebuild_Click(object sender, RoutedEventArgs e) => await SearchPlayersAsync(rebuild: true);
+
+    private async void PlayerSearchBox_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == System.Windows.Input.Key.Enter) await SearchPlayersAsync(rebuild: false);
+    }
+
+    private async Task SearchPlayersAsync(bool rebuild)
+    {
+        if (_searching) return;
+        if (Game == null || _status == null || RteClient.ReadConnection(Game) is not { } conn)
+        {
+            PlayerSearchInfo.Text = "Нет связи с плагином. " + Diagnose(RteClient.IsGameRunning(Game));
+            return;
+        }
+        var q = PlayerSearchBox.Text.Trim();
+        if (q.Length < 2 && !rebuild)
+        {
+            PlayerSearchInfo.Text = "Введите хотя бы 2 буквы.";
+            return;
+        }
+        _searching = true;
+        PlayerSearchInfo.Text = rebuild ? "Обновляю список игроков из памяти игры…" : "Ищу… (первый поиск строит список игроков — пару секунд)";
+        try
+        {
+            var res = await _client.SearchPlayersAsync(conn, q, rebuild);
+            if (res == null) { PlayerSearchInfo.Text = "Плагин не ответил."; return; }
+            PlayersList.ItemsSource = res.Players;
+            PlayerSearchInfo.Text = q.Length == 0
+                ? $"Список обновлён: {res.Indexed:N0} игроков ({res.IndexSeconds} с)."
+                : $"Найдено: {res.Total:N0}{(res.Total > res.Players.Count ? $", показаны первые {res.Players.Count}" : "")}. Игроков в базе: {res.Indexed:N0}.";
+        }
+        catch (Exception ex)
+        {
+            PlayerSearchInfo.Text = "Ошибка поиска: " + ex.Message;
+        }
+        finally
+        {
+            _searching = false;
+        }
+    }
+
+    private async void PlayersList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (PlayersList.SelectedItem is not PlayerBriefDto brief) return;
+        if (Game == null || RteClient.ReadConnection(Game) is not { } conn) return;
+        try
+        {
+            var p = await _client.GetPlayerAsync(conn, brief.Id);
+            if (p != null) ShowPlayerCard(p);
+        }
+        catch (Exception ex)
+        {
+            PlayerCard.Children.Clear();
+            PlayerCard.Children.Add(new TextBlock { Text = "Не удалось прочитать игрока: " + ex.Message, Foreground = Red });
+        }
+    }
+
+    private void ShowPlayerCard(PlayerDto p)
+    {
+        PlayerCard.Children.Clear();
+        var muted = (Brush)FindResource("Muted");
+        PlayerCard.Children.Add(new TextBlock { Text = $"{p.FirstName} {p.LastName}".Trim(), FontSize = 24, FontWeight = FontWeights.SemiBold });
+        if (!string.IsNullOrEmpty(p.FullName))
+            PlayerCard.Children.Add(new TextBlock { Text = p.FullName, Foreground = muted });
+        PlayerCard.Children.Add(new TextBlock { Text = p.Club, FontSize = 16, Margin = new Thickness(0, 4, 0, 10) });
+
+        void Info(string label, string value)
+        {
+            if (string.IsNullOrEmpty(value)) return;
+            var g = new Grid { Margin = new Thickness(0, 1, 0, 1) };
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(170) });
+            g.ColumnDefinitions.Add(new ColumnDefinition());
+            g.Children.Add(new TextBlock { Text = label, Foreground = muted });
+            var v = new TextBlock { Text = value };
+            Grid.SetColumn(v, 1);
+            g.Children.Add(v);
+            PlayerCard.Children.Add(g);
+        }
+        Info("Дата рождения", p.BirthDate);
+        Info("Текущие способности (CA)", p.Ca.ToString());
+        Info("Потенциал (PA)", p.Pa.ToString());
+        Info("Зарплата", p.WageWeekly > 0 ? $"£{p.WageWeekly:N0} в неделю" : "");
+        Info("Контракт до", p.ContractEnd);
+        Info("В клубе с", p.ContractStart);
+        Info("UID", p.Uid.ToString());
+
+        var wrap = new WrapPanel { Margin = new Thickness(0, 14, 0, 0) };
+        foreach (var grp in p.Attributes.GroupBy(a => a.Group))
+        {
+            var box = new StackPanel { Width = 250, Margin = new Thickness(0, 0, 16, 16) };
+            box.Children.Add(new TextBlock { Text = grp.Key, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4) });
+            foreach (var a in grp)
+            {
+                var g = new Grid { ToolTip = $"Внутреннее значение: {a.Internal} из 100" };
+                g.ColumnDefinitions.Add(new ColumnDefinition());
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(32) });
+                g.Children.Add(new TextBlock { Text = a.Name });
+                var v = new TextBlock { Text = a.Display.ToString(), FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Right, Foreground = AttrBrush(a.Display) };
+                Grid.SetColumn(v, 1);
+                g.Children.Add(v);
+                box.Children.Add(g);
+            }
+            wrap.Children.Add(box);
+        }
+        PlayerCard.Children.Add(wrap);
+        PlayerCard.Children.Add(new TextBlock
+        {
+            Text = "Значения 1–20 как в игре; наведите на строку, чтобы увидеть точное внутреннее значение (1–100).",
+            Foreground = muted, Margin = new Thickness(0, 4, 0, 0)
+        });
+    }
+
+    private static Brush AttrBrush(int v) => v >= 16 ? Green : v >= 11 ? Brushes.WhiteSmoke : v >= 6 ? Yellow : Red;
+
     private async void DevRun_Click(object sender, RoutedEventArgs e)
     {
         if (Game == null || _status == null || RteClient.ReadConnection(Game) is not { } conn)

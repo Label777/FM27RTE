@@ -127,11 +127,49 @@
             </DockPanel>
 
             <!-- Игроки -->
-            <StackPanel x:Name="PagePlayers" Visibility="Collapsed">
-                <TextBlock Text="Игроки и персонал" Style="{StaticResource H1}"/>
-                <TextBlock Style="{StaticResource Hint}" Text="Поиск, карточка игрока и редактирование появятся на этапах 2–4. Сначала нужно исследование: по его отчёту станет понятно, в каких классах FM27 хранит игроков, атрибуты, CA/PA и контракты."/>
-                <Button Content="Перейти к исследованию" Style="{StaticResource PrimaryBtn}" HorizontalAlignment="Left" Click="Nav_Click" Tag="PageResearch"/>
-            </StackPanel>
+            <DockPanel x:Name="PagePlayers" Visibility="Collapsed">
+                <StackPanel DockPanel.Dock="Top">
+                    <TextBlock Text="Игроки" Style="{StaticResource H1}"/>
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="PlayerSearchBox" Padding="8,6" FontSize="15" KeyDown="PlayerSearchBox_KeyDown"
+                                 Background="{StaticResource Panel}" Foreground="{StaticResource Text}" BorderBrush="{StaticResource Line}"/>
+                        <Button Grid.Column="1" Content="Найти" Style="{StaticResource PrimaryBtn}" Margin="8,0,0,0" Click="PlayerSearch_Click"/>
+                        <Button Grid.Column="2" Content="Обновить список" Style="{StaticResource Btn}" Margin="8,0,0,0" Click="PlayerRebuild_Click"/>
+                    </Grid>
+                    <TextBlock x:Name="PlayerSearchInfo" Style="{StaticResource Hint}" Text="Введите имя или фамилию (можно по-русски: «Лунин»). Пока только просмотр — изменение появится на следующем этапе."/>
+                </StackPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="5*"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="7*"/>
+                    </Grid.ColumnDefinitions>
+                    <ListView x:Name="PlayersList" Background="{StaticResource Panel}" Foreground="{StaticResource Text}" BorderBrush="{StaticResource Line}"
+                              SelectionChanged="PlayersList_SelectionChanged">
+                        <ListView.View>
+                            <GridView>
+                                <GridViewColumn Header="Игрок" Width="190" DisplayMemberBinding="{Binding Name}"/>
+                                <GridViewColumn Header="Клуб" Width="150" DisplayMemberBinding="{Binding Club}"/>
+                                <GridViewColumn Header="CA" Width="45" DisplayMemberBinding="{Binding Ca}"/>
+                                <GridViewColumn Header="PA" Width="45" DisplayMemberBinding="{Binding Pa}"/>
+                                <GridViewColumn Header="Родился" Width="90" DisplayMemberBinding="{Binding BirthDate}"/>
+                            </GridView>
+                        </ListView.View>
+                    </ListView>
+                    <Border Grid.Column="2" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="16">
+                            <StackPanel x:Name="PlayerCard">
+                                <TextBlock Style="{StaticResource Hint}" Text="Выберите игрока слева."/>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Border>
+                </Grid>
+            </DockPanel>
 
             <!-- Консоль исследования памяти -->
             <DockPanel x:Name="PageConsole" Visibility="Collapsed">
