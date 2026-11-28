@@ -23,7 +23,8 @@ public partial class MainWindow
     private string[] _attrNames = Array.Empty<string>();
     private string[] _attrGroups = Array.Empty<string>();
     private readonly List<DataGridColumn> _attrColumns = new();
-    private readonly List<DataGridColumn> _infoColumns = new();   // зарплата, контракт, форма — только в «Основном»
+    private readonly List<DataGridColumn> _infoColumns = new();
+    private DataGridColumn? _clubCol;   // зарплата, контракт, форма — только в «Основном»
     private readonly DispatcherTimer _scoutFilterTimer = new() { Interval = TimeSpan.FromMilliseconds(220) };
     private string _scoutGroup = "Основное";
     private string _scoutLoadedAt = "";
@@ -158,6 +159,7 @@ public partial class MainWindow
             _scoutView = new ListCollectionView(rows) { Filter = ScoutPredicate };
             _scoutView.CustomSort = new ScoutComparer((a, b) => a.Ca.CompareTo(b.Ca), desc: true);
             ScoutGrid.ItemsSource = _scoutView;
+            ScoutGrid.SelectedIndex = -1;
             ApplyScoutFilter();
             foreach (var c in ScoutGrid.Columns) c.SortDirection = (string)c.Header == "CA" ? ListSortDirection.Descending : null;
             ScoutEmpty.Visibility = Visibility.Collapsed;
@@ -193,7 +195,7 @@ public partial class MainWindow
         if (conv != null) style.Setters.Add(new Setter(TextBlock.ForegroundProperty, new Binding(path) { Converter = conv }));
         var col = new DataGridTextColumn
         {
-            Header = header, Binding = new Binding(path), Width = new DataGridLength(width), SortMemberPath = sortKey,
+            Header = header, Binding = new Binding(path), Width = new DataGridLength(width), MinWidth = width, SortMemberPath = sortKey,
             ElementStyle = style, CanUserSort = true
         };
         if (tip != null)
@@ -214,10 +216,9 @@ public partial class MainWindow
         ((Style)nameCol.ElementStyle).Setters.Add(new Setter(TextBlock.FontWeightProperty, FontWeights.SemiBold));
         ScoutGrid.Columns.Add(nameCol);
         ScoutGrid.Columns.Add(TextCol("Возр.", "Age", 56, "Age", right: true));
-        var clubCol = TextCol("Клуб", "Club", 150, "Club", fg: muted);
-        clubCol.Width = new DataGridLength(1, DataGridLengthUnitType.Star);
-        clubCol.MinWidth = 110;
-        ScoutGrid.Columns.Add(clubCol);
+        _clubCol = TextCol("Клуб", "Club", 140, "Club", fg: muted);
+        _clubCol.MinWidth = 110;
+        ScoutGrid.Columns.Add(_clubCol);
         ScoutGrid.Columns.Add(TextCol("Позиции", "Pos", 120, "Pos"));
         ScoutGrid.Columns.Add(TextCol("CA", "Ca", 52, "Ca", right: true, conv: new AbilityBrushConverter(), tip: "Текущие способности"));
         ScoutGrid.Columns.Add(TextCol("PA", "Pa", 52, "Pa", right: true, conv: new AbilityBrushConverter(), tip: "Потенциал"));
@@ -241,7 +242,10 @@ public partial class MainWindow
     private void ShowAttrGroup()
     {
         // В группах атрибутов прячем зарплату/контракт/форму, чтобы атрибуты стояли рядом с CA/PA без прокрутки вбок
-        foreach (var c in _infoColumns) c.Visibility = _scoutGroup == "Основное" ? Visibility.Visible : Visibility.Collapsed;
+        bool basic = _scoutGroup == "Основное";
+        foreach (var c in _infoColumns) c.Visibility = basic ? Visibility.Visible : Visibility.Collapsed;
+        // «Клуб» растягивается только в «Основном»; с атрибутами — фиксированный, а лишнее уходит в прокрутку вбок
+        if (_clubCol != null) _clubCol.Width = basic ? new DataGridLength(1, DataGridLengthUnitType.Star) : new DataGridLength(140);
         for (int i = 0; i < _attrColumns.Count; i++)
         {
             var g = _attrGroups[i];
@@ -312,6 +316,20 @@ public partial class MainWindow
         _myClubNorm = ScoutRow.Normalize((_settings.MyClub ?? "").Replace(" (жен.)", ""));
         _scoutView.Refresh();
         UpdateScoutCount();
+        SelectFirstIfHidden();
+    }
+
+    /// <summary>Если выделенный игрок скрыт фильтром (или ещё никто не выделен) — выделяем первую строку.</summary>
+    private void SelectFirstIfHidden()
+    {
+        if (_scoutView == null) return;
+        if (ScoutGrid.SelectedItem is ScoutRow r && ScoutPredicate(r)) return;
+        if (_scoutView.Count > 0)
+        {
+            ScoutGrid.SelectedIndex = 0;
+            ScoutGrid.ScrollIntoView(ScoutGrid.SelectedItem);
+        }
+        else ShowScoutCard(null);
     }
 
     private bool ScoutPredicate(object o)
@@ -347,7 +365,7 @@ public partial class MainWindow
             return;
         }
         ScoutCard.Children.Add(new TextBlock { Text = r.Name, FontFamily = (FontFamily)FindResource("DisplayFont"), FontSize = 20, FontWeight = FontWeights.SemiBold });
-        ScoutCard.Children.Add(new TextBlock { Text = $"{r.Club}  ·  {r.Age} лет", Foreground = muted, Margin = new Thickness(0, 2, 0, 2) });
+        ScoutCard.Children.Add(new TextBlock { Text = $"{(string.IsNullOrEmpty(r.Club) ? "Свободный агент" : r.Club)}  ·  {r.Age} лет", Foreground = muted, Margin = new Thickness(0, 2, 0, 2) });
         ScoutCard.Children.Add(new TextBlock { Text = string.IsNullOrEmpty(r.Pos) ? "—" : r.Pos, Margin = new Thickness(0, 0, 0, 12) });
 
         var stats = new UniformGrid { Columns = 3, Margin = new Thickness(0, 0, 0, 14) };
