@@ -324,6 +324,10 @@ public partial class MainWindow : Window
             var res = await _client.SearchPlayersAsync(conn, q, rebuild);
             if (res == null) { PlayerSearchInfo.Text = "Плагин не ответил."; return; }
             PlayersList.ItemsSource = res.Players;
+            // Один результат — сразу открываем карточку; иначе перечитываем открытого игрока, если он есть в списке.
+            var again = _card != null ? res.Players.FirstOrDefault(x => x.Id == _card.Id) : null;
+            if (res.Players.Count == 1) PlayersList.SelectedIndex = 0;
+            else if (again != null) PlayersList.SelectedItem = again;
             PlayerSearchInfo.Text = q.Length == 0
                 ? $"Список обновлён: {res.Indexed:N0} игроков ({res.IndexSeconds} с)."
                 : $"Найдено: {res.Total:N0}{(res.Total > res.Players.Count ? $", показаны первые {res.Players.Count}" : "")}. Игроков в базе: {res.Indexed:N0}.";
