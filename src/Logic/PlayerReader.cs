@@ -52,6 +52,7 @@ namespace FM27RTE.Plugin
         public const int StaffLastNameEntry = 0x150;
         public const int StaffBirthDate = 0x180;       // date (Хедира 4.4.1987 — сверено)
         public const int StaffContractPtr = 0x1A0;     // → db::FULL_CONTRACT
+        public const int ContractTeamPtr = 0x10;      // FULL_CONTRACT → db::TEAM работодателя
         public const int StaffTeamPtr = 0x58;          // → db::TEAM текущего места работы (Кабанийяс: Реал)
         public const int StaffClubPtr = 0x200;         // → db::CLUB (не текущий клуб: у Кабанийяса — Хетафе Б; запасной вариант)
 
@@ -163,10 +164,34 @@ namespace FM27RTE.Plugin
     /// </summary>
     internal static class StaffAttributeMap
     {
+        // Сопоставлено по 5 сотрудникам Реала (Кабанийяс, Пинтус, Нуну Сантуш, Хедира, Тралган): описания на экране
+        // монотонно зависят от значения 1–100 без единого противоречия. Пороги описаний (приблизительно):
+        // ≤15 Неподходящие, ≤30 Приемлемые, ≤47 Опытные, ≤57 Средние, ≤74 Хорошие, ≤89 Очень хорошие, ≤95 Превосходные, выше — Особые.
+        private const string Coach = "Тренерские", Mental = "Психологические", Know = "Уровень знаний", Med = "Мед. персонал", Scout = "Скаут", Other = "Не сопоставлено";
         public static readonly (int idx, string key, string name, string group)[] All =
-            Enumerable.Range(0, Layout.StaffAttributeCount)
-                .Select(i => (i, "b" + i, "Байт " + i, "Пока не сопоставлено"))
-                .ToArray();
+        {
+            (8, "attacking", "Атака", Coach),
+            (11, "possession", "Владение", Coach),
+            (9, "defending", "Защита", Coach),
+            (25, "set_pieces", "Стандартные положения", Coach),
+            (13, "tactical", "Тактика", Coach),
+            (12, "technical", "Техника", Coach),
+            (1, "goalkeeping", "Тренировка вратарей", Coach),
+            (10, "fitness", "Физ. подготовка", Coach),
+            (5, "motivating", "Мотивирование", Mental),
+            (4, "man_management", "Работа с персоналом", Mental),
+            (23, "negotiating", "Ведение переговоров", Know),
+            (3, "judging_potential", "Оценка потенциала игрока", Know),
+            (2, "judging_ability", "Оценка способностей игрока", Know),
+            (24, "judging_staff", "Оценка способностей персонала", Know),
+            (7, "tactical_knowledge", "Тактические знания", Know),
+            (6, "sports_science", "Спортивная медицина", Med),
+            (21, "physiotherapy", "Физиотерапия", Med),
+            (18, "data_analysis", "Анализ данных", Scout),
+            // Пока не сопоставлены: среди них «Работа с молодыми», «Авторитет», «Адаптивность», «Решительность»
+            (0, "b0", "Байт 0", Other), (14, "b14", "Байт 14", Other), (15, "b15", "Байт 15", Other), (16, "b16", "Байт 16", Other),
+            (17, "b17", "Байт 17", Other), (19, "b19", "Байт 19", Other), (20, "b20", "Байт 20", Other), (22, "b22", "Байт 22", Other),
+        };
     }
 
     /// <summary>Этап 2: чтение игроков из памяти движка (только чтение).</summary>
@@ -257,7 +282,10 @@ namespace FM27RTE.Plugin
             ulong club;
             if (staff)
             {
-                ulong team = Ptr(p + Layout.StaffTeamPtr);
+                // Текущий работодатель — команда из контракта (FULL_CONTRACT +0x10); +0x58 и +0x200 — запасные варианты
+                ulong contract = Ptr(p + Layout.StaffContractPtr);
+                ulong team = contract != 0 ? Ptr(contract + Layout.ContractTeamPtr) : 0;
+                if (team == 0) team = Ptr(p + Layout.StaffTeamPtr);
                 club = team != 0 ? Ptr(team + Layout.TeamClubPtr) : 0;
                 if (club == 0) club = Ptr(p + Layout.StaffClubPtr);
             }
