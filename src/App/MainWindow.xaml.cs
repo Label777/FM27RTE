@@ -416,6 +416,15 @@ public partial class MainWindow : Window
         void Info(string label, string value) { if (!string.IsNullOrEmpty(value)) Row(label, new TextBlock { Text = value }); }
 
         Info("Дата рождения", p.BirthDate);
+        var cond = FieldBox("condition", (p.Condition / 100.0).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture), 70);
+        var sharp = FieldBox("sharpness", (p.Sharpness / 100.0).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture), 70);
+        var fitRow = new StackPanel { Orientation = Orientation.Horizontal };
+        fitRow.Children.Add(cond);
+        var fullFit = new Button { Content = "💪  Полная форма", Style = (Style)FindResource("Btn"), Margin = new Thickness(10, 0, 0, 0), Padding = new Thickness(10, 2, 10, 2) };
+        fullFit.Click += async (_, _) => { cond.Text = "100"; sharp.Text = "100"; await ApplyCardAsync(); };
+        fitRow.Children.Add(fullFit);
+        Row("Физическая форма, %", fitRow);
+        Row("Игровая практика, %", sharp);
         Row("Текущие способности (CA)", FieldBox("ca", p.Ca.ToString(), 70));
         Row("Потенциал (PA)", FieldBox("pa", p.Pa.ToString(), 70));
         if (!string.IsNullOrEmpty(p.ContractEnd))

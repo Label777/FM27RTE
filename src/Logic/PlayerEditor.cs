@@ -132,6 +132,10 @@ namespace FM27RTE.Plugin
                     return U16Field(p + Layout.CurrentAbility, "Текущие способности (CA)", 1, 200);
                 case "pa":
                     return U16Field(p + Layout.PotentialAbility, "Потенциал (PA)", 1, 200);
+                case "condition":
+                    return PercentField(p + Layout.Condition, "Физическая форма, %");
+                case "sharpness":
+                    return PercentField(p + Layout.Sharpness, "Игровая практика, %");
                 case "wage":
                 {
                     ulong c = PlayerReader.Ptr(p + Layout.ContractPtr);
@@ -163,6 +167,20 @@ namespace FM27RTE.Plugin
                     throw new ArgumentException("Это поле пока нельзя менять: " + field);
             }
         }
+
+        /// <summary>Поле 0–10000, на экране — проценты 0–100.</summary>
+        private static FieldTarget PercentField(ulong addr, string name) => new FieldTarget
+        {
+            Address = addr, Size = 2, Name = name,
+            Format = b => (BitConverter.ToUInt16(b, 0) / 100.0).ToString("0.##", CultureInfo.InvariantCulture),
+            Parse = (s, _) =>
+            {
+                var txt = (s ?? "").Trim().Replace(',', '.').TrimEnd('%');
+                if (!double.TryParse(txt, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) || v < 0 || v > 100)
+                    throw new ArgumentException($"{name}: число от 0 до 100");
+                return BitConverter.GetBytes((ushort)Math.Round(v * 100));
+            }
+        };
 
         private static FieldTarget U16Field(ulong addr, string name, int min, int max) => new FieldTarget
         {

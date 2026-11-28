@@ -21,6 +21,8 @@ namespace FM27RTE.Plugin
         public const int CommonNamePtr = 0xF0;     // → [u32 len][utf8], часто пусто
         public const int TeamPtr = 0x130;          // → db::TEAM (текущая команда)
         public const int PlayingData = 0x148;      // встроенный db::PLAYING_DATA
+        public const int Sharpness = 0x258;        // u16 0–10000, игровая практика (сверено с экраном «Состав»)
+        public const int Condition = 0x25C;        // u16 0–10000, физическая форма (сердце «Сост»)
         public const int CurrentAbility = 0x264;   // u16
         public const int PotentialAbility = 0x266; // u16 (может быть «отрицательным» диапазоном)
         public const int Uid = 0x294;              // u32
@@ -324,7 +326,9 @@ namespace FM27RTE.Plugin
                 Club = ClubName(p),
                 BirthDate = Date(p + Layout.BirthDate),
                 Ca = U16(p + Layout.CurrentAbility),
-                Pa = (short)U16(p + Layout.PotentialAbility)
+                Pa = (short)U16(p + Layout.PotentialAbility),
+                Condition = U16(p + Layout.Condition),
+                Sharpness = U16(p + Layout.Sharpness)
             };
 
             ulong contract = Ptr(p + Layout.ContractPtr);

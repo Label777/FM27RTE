@@ -143,6 +143,10 @@ namespace FM27RTE.Shared
         public string BirthDate { get; set; } = "";
         public int Ca { get; set; }
         public int Pa { get; set; }
+        /// <summary>Физическая форма 0–10000.</summary>
+        public int Condition { get; set; }
+        /// <summary>Игровая практика 0–10000.</summary>
+        public int Sharpness { get; set; }
         public int WageWeekly { get; set; }
         public string ContractStart { get; set; } = "";
         public string ContractEnd { get; set; } = "";
