@@ -120,6 +120,9 @@ namespace FM27RTE.Shared
         public string BirthDate { get; set; } = "";
         public int Ca { get; set; }
         public int Pa { get; set; }
+        /// <summary>true — персонал (тренер, скаут, врач…), false — игрок.</summary>
+        public bool IsStaff { get; set; }
+        public string Kind { get; set; } = "";
     }
 
     public class AttributeDto
@@ -152,6 +155,13 @@ namespace FM27RTE.Shared
         public string ContractEnd { get; set; } = "";
         public List<AttributeDto> Attributes { get; set; } = new List<AttributeDto>();
         public List<int> PositionsRaw { get; set; } = new List<int>();
+        public bool IsStaff { get; set; }
+        /// <summary>Репутации 0–10000: текущая, домашняя, мировая.</summary>
+        public int RepCurrent { get; set; }
+        public int RepHome { get; set; }
+        public int RepWorld { get; set; }
+        /// <summary>Атрибуты персонала 1–20 (только для персонала).</summary>
+        public List<AttributeDto> StaffAttributes { get; set; } = new List<AttributeDto>();
     }
 
     public class PlayerSearchResultDto

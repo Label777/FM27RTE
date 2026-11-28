@@ -59,7 +59,8 @@ namespace FM27RTE.Plugin
                     r.Query.TryGetValue("q", out var q);
                     int max = r.Query.TryGetValue("max", out var m) && int.TryParse(m, out var mm) ? Math.Clamp(mm, 1, 500) : 100;
                     bool rebuild = r.Query.TryGetValue("rebuild", out var rb) && rb == "1";
-                    return Resp.Json(_p.Players.Search(q ?? "", max, rebuild));
+                    r.Query.TryGetValue("kind", out var kind);
+                    return Resp.Json(_p.Players.Search(q ?? "", max, rebuild, string.IsNullOrEmpty(kind) ? "all" : kind));
                 }
 
                 case "GET /api/player":

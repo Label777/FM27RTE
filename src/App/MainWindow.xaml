@@ -27,7 +27,7 @@
                 <Button x:Name="NavGame" Content="🎮  Игра" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="PageGame"/>
                 <Button x:Name="NavInstall" Content="🧩  Установка" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="PageInstall"/>
                 <Button x:Name="NavResearch" Content="🔬  Исследование" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="PageResearch"/>
-                <Button x:Name="NavPlayers" Content="👤  Игроки" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="PagePlayers"/>
+                <Button x:Name="NavPlayers" Content="👤  Игроки и персонал" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="PagePlayers"/>
                 <Button x:Name="NavJournal" Content="📝  Журнал" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="PageJournal"/>
                 <Button x:Name="NavConsole" Content="⌨  Консоль" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="PageConsole"/>
                 <Button x:Name="NavUpdates" Content="⬆  Обновления" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="PageUpdates"/>
@@ -130,19 +130,25 @@
             <!-- Игроки -->
             <DockPanel x:Name="PagePlayers" Visibility="Collapsed">
                 <StackPanel DockPanel.Dock="Top">
-                    <TextBlock Text="Игроки" Style="{StaticResource H1}"/>
+                    <TextBlock Text="Игроки и персонал" Style="{StaticResource H1}"/>
                     <Grid Margin="0,0,0,8">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <TextBox x:Name="PlayerSearchBox" Padding="8,6" FontSize="15" KeyDown="PlayerSearchBox_KeyDown"
                                  Background="{StaticResource Panel}" Foreground="{StaticResource Text}" BorderBrush="{StaticResource Line}"/>
-                        <Button Grid.Column="1" Content="Найти" Style="{StaticResource PrimaryBtn}" Margin="8,0,0,0" Click="PlayerSearch_Click"/>
-                        <Button Grid.Column="2" Content="Обновить список" Style="{StaticResource Btn}" Margin="8,0,0,0" Click="PlayerRebuild_Click"/>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="10,0,0,0" VerticalAlignment="Center">
+                            <RadioButton x:Name="KindAll" Content="Все" IsChecked="True" GroupName="Kind" Foreground="{StaticResource Text}" Margin="0,0,10,0" Checked="Kind_Checked"/>
+                            <RadioButton x:Name="KindPlayers" Content="Игроки" GroupName="Kind" Foreground="{StaticResource Text}" Margin="0,0,10,0" Checked="Kind_Checked"/>
+                            <RadioButton x:Name="KindStaff" Content="Персонал" GroupName="Kind" Foreground="{StaticResource Text}" Checked="Kind_Checked"/>
+                        </StackPanel>
+                        <Button Grid.Column="2" Content="Найти" Style="{StaticResource PrimaryBtn}" Margin="8,0,0,0" Click="PlayerSearch_Click"/>
+                        <Button Grid.Column="3" Content="Обновить список" Style="{StaticResource Btn}" Margin="8,0,0,0" Click="PlayerRebuild_Click"/>
                     </Grid>
-                    <TextBlock x:Name="PlayerSearchInfo" Style="{StaticResource Hint}" Text="Введите имя или фамилию (можно по-русски: «Лунин»). В карточке значения можно менять — затем «Применить изменения»."/>
+                    <TextBlock x:Name="PlayerSearchInfo" Style="{StaticResource Hint}" Text="Введите имя или фамилию (можно по-русски: «Лунин», «Хедира»). В карточке значения можно менять — затем «Применить изменения»."/>
                 </StackPanel>
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -154,8 +160,9 @@
                               SelectionChanged="PlayersList_SelectionChanged">
                         <ListView.View>
                             <GridView>
-                                <GridViewColumn Header="Игрок" Width="190" DisplayMemberBinding="{Binding Name}"/>
-                                <GridViewColumn Header="Клуб" Width="150" DisplayMemberBinding="{Binding Club}"/>
+                                <GridViewColumn Header="Имя" Width="180" DisplayMemberBinding="{Binding Name}"/>
+                                <GridViewColumn Header="Тип" Width="75" DisplayMemberBinding="{Binding Kind}"/>
+                                <GridViewColumn Header="Клуб" Width="140" DisplayMemberBinding="{Binding Club}"/>
                                 <GridViewColumn Header="CA" Width="45" DisplayMemberBinding="{Binding Ca}"/>
                                 <GridViewColumn Header="PA" Width="45" DisplayMemberBinding="{Binding Pa}"/>
                                 <GridViewColumn Header="Родился" Width="90" DisplayMemberBinding="{Binding BirthDate}"/>

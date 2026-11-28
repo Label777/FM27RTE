@@ -28,6 +28,7 @@ namespace FM27RTE.Plugin
   classes ФИЛЬТР              — классы движка, в имени которых есть фильтр
   field КЛАСС СМЕЩЕНИЕ РАЗМЕР [МАКС] — значения поля у первых объектов класса
   player ИМЯ                  — найти игрока: адрес, клуб, байты позиций
+  staff ИМЯ                   — найти персонал: адрес, клуб, байты атрибутов
   snap ИМЯ [ДЛИНА]            — запомнить объект игрока (и его контракт) для сравнения
   diff ИМЯ                    — что изменилось в объекте с момента snap
   scanfields КЛАСС ДЛИНА РАЗМЕР [N] — статистика каждого поля по N объектам класса (поиск полей по диапазону)
@@ -158,6 +159,7 @@ namespace FM27RTE.Plugin
                     break;
                 case "field": Field(t, sb); break;
                 case "player": PlayerCmd(string.Join(" ", t.Skip(1)), sb); break;
+                case "staff": StaffCmd(string.Join(" ", t.Skip(1)), sb); break;
                 case "snap": Snap(t, sb); break;
                 case "diff": Diff(string.Join(" ", t.Skip(1)), sb); break;
                 case "scanfields": ScanFields(t, sb); break;
@@ -378,6 +380,21 @@ namespace FM27RTE.Plugin
             if (res.Players.Count > 1)
                 sb.AppendLine("Найдено несколько, беру первого: " + string.Join("; ", res.Players.Select(p => $"{p.Name} ({p.Club})")));
             return ulong.Parse(res.Players[0].Id, NumberStyles.HexNumber);
+        }
+
+        private void StaffCmd(string q, StringBuilder sb)
+        {
+            var res = Players.Search(q, 10, false, "staff");
+            sb.AppendLine($"Найдено персонала: {res.Total} (в базе персонала: {Players.StaffIndexed})");
+            foreach (var p in res.Players)
+            {
+                ulong a = ulong.Parse(p.Id, NumberStyles.HexNumber);
+                var attrs = MemoryScanner.ReadBytes(a + Layout.StaffAttributesStart, 0x34);
+                var d = Players.Get(p.Id);
+                sb.AppendLine($"  0x{p.Id}  {p.Name} | {p.Club} | род. {p.BirthDate} | реп {d?.RepCurrent}/{d?.RepHome}/{d?.RepWorld} | з/п {d?.WageWeekly} до {d?.ContractEnd}");
+                sb.AppendLine("    атрибуты: " + (attrs == null ? "?" : string.Join(" ", attrs.Take(Layout.StaffAttributeCount))));
+                sb.AppendLine("    дальше:   " + (attrs == null ? "?" : string.Join(" ", attrs.Skip(Layout.StaffAttributeCount))));
+            }
         }
 
         private void PlayerCmd(string q, StringBuilder sb)

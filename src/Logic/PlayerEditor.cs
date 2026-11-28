@@ -87,8 +87,36 @@ namespace FM27RTE.Plugin
             return b;
         }
 
-        private FieldTarget Resolve(ulong p, string field)
+        private static readonly string[] PlayerOnly = { "attr:", "pos:", "ca", "pa", "condition", "sharpness" };
+
+        private FieldTarget Resolve(ulong p, string field, bool st)
         {
+            if (st && PlayerOnly.Any(x => field == x || (x.EndsWith(":") && field.StartsWith(x))))
+                throw new ArgumentException("Это поле есть только у игроков");
+
+            if (field.StartsWith("staff:"))
+            {
+                if (!st) throw new ArgumentException("Атрибуты персонала есть только у персонала");
+                var key = field.Substring(6);
+                var a = StaffAttributeMap.All.FirstOrDefault(x => x.key == key);
+                if (a.key == null) throw new ArgumentException("Неизвестный атрибут персонала: " + key);
+                return new FieldTarget
+                {
+                    Address = p + Layout.StaffAttributesStart + (ulong)a.idx,
+                    Size = 1,
+                    Name = a.name,
+                    Format = b => b[0].ToString(),
+                    Parse = (s, _) => new[] { (byte)ParseInt(s, 1, 20, a.name) }
+                };
+            }
+
+            switch (field)
+            {
+                case "rep_current": return U16Field(PlayerReader.Small(p, Layout.RepCurrent, st), "Репутация текущая", 0, 10000);
+                case "rep_home": return U16Field(PlayerReader.Small(p, Layout.RepHome, st), "Репутация домашняя", 0, 10000);
+                case "rep_world": return U16Field(PlayerReader.Small(p, Layout.RepWorld, st), "Репутация мировая", 0, 10000);
+            }
+
             if (field.StartsWith("attr:"))
             {
                 var key = field.Substring(5);
@@ -138,8 +166,8 @@ namespace FM27RTE.Plugin
                     return PercentField(p + Layout.Sharpness, "Игровая практика, %");
                 case "wage":
                 {
-                    ulong c = PlayerReader.Ptr(p + Layout.ContractPtr);
-                    if (c == 0) throw new ArgumentException("У игрока нет контракта");
+                    ulong c = PlayerReader.ContractOf(p, st);
+                    if (c == 0) throw new ArgumentException("Нет контракта");
                     return new FieldTarget
                     {
                         Address = c + Layout.ContractWage, Size = 4, Name = "Зарплата (£/нед)",
@@ -149,8 +177,8 @@ namespace FM27RTE.Plugin
                 }
                 case "contract_end":
                 {
-                    ulong c = PlayerReader.Ptr(p + Layout.ContractPtr);
-                    if (c == 0) throw new ArgumentException("У игрока нет контракта");
+                    ulong c = PlayerReader.ContractOf(p, st);
+                    if (c == 0) throw new ArgumentException("Нет контракта");
                     return new FieldTarget
                     {
                         Address = c + Layout.ContractEnd, Size = 4, Name = "Контракт до",
@@ -185,8 +213,8 @@ namespace FM27RTE.Plugin
         private static FieldTarget U16Field(ulong addr, string name, int min, int max) => new FieldTarget
         {
             Address = addr, Size = 2, Name = name,
-            Format = b => BitConverter.ToInt16(b, 0).ToString(),
-            Parse = (s, _) => BitConverter.GetBytes((short)ParseInt(s, min, max, name))
+            Format = b => max > short.MaxValue ? BitConverter.ToUInt16(b, 0).ToString() : BitConverter.ToInt16(b, 0).ToString(),
+            Parse = (s, _) => BitConverter.GetBytes((ushort)ParseInt(s, min, max, name))
         };
 
         // ---------- изменение и откат ----------
@@ -195,10 +223,10 @@ namespace FM27RTE.Plugin
         {
             lock (_lock)
             {
-                if (!ulong.TryParse(req.Id ?? "", NumberStyles.HexNumber, null, out var p) || !_reader.IsPlayer(p))
-                    throw new ArgumentException("Игрок не найден в памяти — повторите поиск.");
+                if (!ulong.TryParse(req.Id ?? "", NumberStyles.HexNumber, null, out var p) || !_reader.IsPerson(p))
+                    throw new ArgumentException("Человек не найден в памяти — повторите поиск.");
 
-                var t = Resolve(p, req.Field ?? "");
+                var t = Resolve(p, req.Field ?? "", _reader.IsStaff(p));
                 var old = MemoryScanner.ReadBytes(t.Address, t.Size) ?? throw new InvalidOperationException("Не удалось прочитать текущее значение");
                 var neu = t.Parse(req.Value, old);
                 if (neu.SequenceEqual(old))
@@ -215,7 +243,7 @@ namespace FM27RTE.Plugin
                     Seq = (_journal.Count == 0 ? 0 : _journal.Max(x => x.Seq)) + 1,
                     Time = DateTime.Now.ToString("dd.MM HH:mm:ss"),
                     PlayerId = $"{p:X}",
-                    PlayerName = PlayerReader.DisplayName(p),
+                    PlayerName = _reader.DisplayName(p),
                     Field = req.Field,
                     FieldName = t.Name,
                     OldValue = t.Format(old),
@@ -236,8 +264,8 @@ namespace FM27RTE.Plugin
             {
                 var rec = _journal.FirstOrDefault(x => x.Seq == seq) ?? throw new ArgumentException("Нет такой записи в журнале");
                 if (rec.Undone) throw new ArgumentException("Это изменение уже отменено");
-                if (!ulong.TryParse(rec.PlayerId, NumberStyles.HexNumber, null, out var p) || !_reader.IsPlayer(p)
-                    || PlayerReader.DisplayName(p) != rec.PlayerName)
+                if (!ulong.TryParse(rec.PlayerId, NumberStyles.HexNumber, null, out var p) || !_reader.IsPerson(p)
+                    || _reader.DisplayName(p) != rec.PlayerName)
                     throw new InvalidOperationException("Игрок в памяти уже не тот (игра перезапускалась?) — откатить нельзя.");
 
                 ulong addr = ulong.Parse(rec.Address, NumberStyles.HexNumber);

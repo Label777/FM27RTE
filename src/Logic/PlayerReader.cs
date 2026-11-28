@@ -15,6 +15,8 @@ namespace FM27RTE.Plugin
     internal static class Layout
     {
         public const string PlayerClass = "db::ACTUAL_PLAYER";
+        /// <summary>Персонал (тренеры, скауты, врачи…) и играющие тренеры — у них есть и PLAYING_DATA, и NON_PLAYING_DATA.</summary>
+        public const string StaffClass = "db::ACTUAL_PLAYER_AND_NON_PLAYER";
         public const string PlayingDataClass = "db::PLAYING_DATA";
 
         // db::ACTUAL_PLAYER
@@ -23,6 +25,9 @@ namespace FM27RTE.Plugin
         public const int PlayingData = 0x148;      // встроенный db::PLAYING_DATA
         public const int Sharpness = 0x258;        // u16 0–10000, игровая практика (сверено с экраном «Состав»)
         public const int Condition = 0x25C;        // u16 0–10000, физическая форма (сердце «Сост»)
+        public const int RepCurrent = 0x25E;       // u16 0–10000, текущая репутация
+        public const int RepHome = 0x260;          // u16 0–10000, домашняя репутация
+        public const int RepWorld = 0x262;         // u16 0–10000, мировая репутация
         public const int CurrentAbility = 0x264;   // u16
         public const int PotentialAbility = 0x266; // u16 (может быть «отрицательным» диапазоном)
         public const int Uid = 0x294;              // u32
@@ -31,6 +36,19 @@ namespace FM27RTE.Plugin
         public const int LastNameEntry = 0x2E0;    // → запись фамилии → [u32 len][utf8]
         public const int BirthDate = 0x310;        // date (u16 день года с 1, u16 год)
         public const int ContractPtr = 0x330;      // → db::FULL_CONTRACT
+
+        // db::ACTUAL_PLAYER_AND_NON_PLAYER (персонал). Блок 0x258–0x26A сдвинут на +4,
+        // а хвост объекта после встроенного NON_PLAYING_DATA — на +0xF8 относительно игрока.
+        public const int StaffSmallShift = 4;
+        public const int StaffNonPlayingData = 0x288;   // встроенный db::NON_PLAYING_DATA (vtable)
+        public const int StaffAttributesStart = 0x290;  // байты 1–20 атрибутов персонала
+        public const int StaffAttributeCount = 26;
+        public const int StaffFullNamePtr = 0x3C0;
+        public const int StaffFirstNameEntry = 0x3D0;
+        public const int StaffLastNameEntry = 0x3D8;
+        public const int StaffBirthDate = 0x408;
+        public const int StaffContractPtr = 0x428;      // → db::FULL_CONTRACT
+        public const int StaffClubPtr = 0x488;          // → db::CLUB напрямую
 
         // db::PLAYING_DATA (от его начала)
         public const int Positions = 0x08;         // 15 байт 1–20, порядок — AttributeMap.PositionNames
@@ -135,12 +153,23 @@ namespace FM27RTE.Plugin
         };
     }
 
+    /// <summary>
+    /// Атрибуты персонала: байты 1–20 внутри NON_PLAYING_DATA (Layout.StaffAttributesStart + индекс).
+    /// </summary>
+    internal static class StaffAttributeMap
+    {
+        public static readonly (int idx, string key, string name, string group)[] All =
+            Enumerable.Range(0, Layout.StaffAttributeCount)
+                .Select(i => (i, "b" + i, "Байт " + i, "Пока не сопоставлено"))
+                .ToArray();
+    }
+
     /// <summary>Этап 2: чтение игроков из памяти движка (только чтение).</summary>
     internal class PlayerReader
     {
         private readonly MemoryScanner _mem;
         private readonly object _lock = new object();
-        private List<(ulong addr, string name, string norm)> _index;
+        private List<(ulong addr, string name, string norm, bool staff)> _index;
         private DateTime _indexedAt;
         private double _indexSeconds;
 
@@ -183,29 +212,49 @@ namespace FM27RTE.Plugin
             return new DateTime(year, 1, 1).AddDays(day - 1).ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
         }
 
-        internal bool IsPlayer(ulong addr)
+        /// <summary>0 — не человек, 1 — игрок, 2 — персонал.</summary>
+        internal int KindOf(ulong addr)
         {
-            int idx = _mem.ClassIndexOf(Layout.PlayerClass);
-            return idx >= 0 && MemoryScanner.ReadQword(addr, out var vt) && _mem.FindVtable(vt) == idx;
+            if (!MemoryScanner.ReadQword(addr, out var vt)) return 0;
+            int c = _mem.FindVtable(vt);
+            if (c < 0) return 0;
+            if (c == _mem.ClassIndexOf(Layout.PlayerClass)) return 1;
+            if (c == _mem.ClassIndexOf(Layout.StaffClass)) return 2;
+            return 0;
         }
 
-        private static string FirstName(ulong p) => Str(Ptr(Ptr(p + Layout.FirstNameEntry)));
-        private static string LastName(ulong p) => Str(Ptr(Ptr(p + Layout.LastNameEntry)));
+        internal bool IsPerson(ulong addr) => KindOf(addr) != 0;
+        internal bool IsPlayer(ulong addr) => KindOf(addr) == 1;
+        internal bool IsStaff(ulong addr) => KindOf(addr) == 2;
 
-        internal static string DisplayName(ulong p)
+        private static string FirstName(ulong p, bool staff) => Str(Ptr(Ptr(p + (ulong)(staff ? Layout.StaffFirstNameEntry : Layout.FirstNameEntry))));
+        private static string LastName(ulong p, bool staff) => Str(Ptr(Ptr(p + (ulong)(staff ? Layout.StaffLastNameEntry : Layout.LastNameEntry))));
+
+        internal static string DisplayName(ulong p, bool staff)
         {
             var common = Str(Ptr(p + Layout.CommonNamePtr));
-            var first = FirstName(p);
-            var last = LastName(p);
+            var first = FirstName(p, staff);
+            var last = LastName(p, staff);
             var full = (first + " " + last).Trim();
             return full.Length > 0 ? full : common;
         }
 
-        private static string ClubName(ulong p)
+        internal string DisplayName(ulong p) => DisplayName(p, IsStaff(p));
+
+        internal static ulong ContractOf(ulong p, bool staff) => Ptr(p + (ulong)(staff ? Layout.StaffContractPtr : Layout.ContractPtr));
+
+        /// <summary>Смещение поля из блока 0x258–0x26A с учётом сдвига у персонала.</summary>
+        internal static ulong Small(ulong p, int off, bool staff) => p + (ulong)(off + (staff ? Layout.StaffSmallShift : 0));
+
+        private static string ClubName(ulong p, bool staff)
         {
-            ulong team = Ptr(p + Layout.TeamPtr);
-            if (team == 0) return "";
-            ulong club = Ptr(team + Layout.TeamClubPtr);
+            ulong club = 0;
+            if (staff) club = Ptr(p + Layout.StaffClubPtr);
+            if (club == 0)
+            {
+                ulong team = Ptr(p + Layout.TeamPtr);
+                if (team != 0) club = Ptr(team + Layout.TeamClubPtr);
+            }
             return club == 0 ? "" : Str(Ptr(club + Layout.ClubNamePtr));
         }
 
@@ -228,9 +277,10 @@ namespace FM27RTE.Plugin
                 if (_index != null && !rebuild && DateTime.Now - _indexedAt < TimeSpan.FromMinutes(30)) return;
                 _mem.EnsureRtti();
                 int idx = _mem.ClassIndexOf(Layout.PlayerClass);
+                int sidx = _mem.ClassIndexOf(Layout.StaffClass);
                 if (idx < 0) throw new InvalidOperationException("Класс " + Layout.PlayerClass + " не найден в движке.");
                 var sw = Stopwatch.StartNew();
-                var addrs = new List<ulong>();
+                var addrs = new List<(ulong a, bool staff)>();
                 var seen = new HashSet<ulong>();
                 _mem.ForEachHeapChunk((baseAddr, buf, len) =>
                 {
@@ -239,22 +289,24 @@ namespace FM27RTE.Plugin
                         ulong* q = (ulong*)buf;
                         int n = len / 8;
                         for (int i = 0; i < n; i++)
-                            if (_mem.FindVtable(q[i]) == idx)
-                            {
-                                ulong a = baseAddr + (ulong)(i * 8);
-                                if (seen.Add(a)) addrs.Add(a);
-                            }
+                        {
+                            int c = _mem.FindVtable(q[i]);
+                            if (c < 0 || (c != idx && c != sidx)) continue;
+                            ulong a = baseAddr + (ulong)(i * 8);
+                            if (seen.Add(a)) addrs.Add((a, c == sidx));
+                        }
                     }
                     return true;
                 }, overlap: 8);
 
-                var list = new List<(ulong, string, string)>(addrs.Count);
-                foreach (var a in addrs)
+                var list = new List<(ulong, string, string, bool)>(addrs.Count);
+                foreach (var (a, staff) in addrs)
                 {
-                    var name = DisplayName(a);
+                    var name = DisplayName(a, staff);
                     if (name.Length == 0) continue;
-                    list.Add((a, name, Normalize(name)));
+                    list.Add((a, name, Normalize(name), staff));
                 }
+                StaffIndexed = list.Count(x => x.Item4);
                 _index = list;
                 _indexedAt = DateTime.Now;
                 _indexSeconds = sw.Elapsed.TotalSeconds;
@@ -279,7 +331,10 @@ namespace FM27RTE.Plugin
             return sb.ToString();
         }
 
-        public PlayerSearchResultDto Search(string query, int max, bool rebuild)
+        public int StaffIndexed { get; private set; }
+
+        /// <summary>kind: "all" — все, "players" — только игроки, "staff" — только персонал.</summary>
+        public PlayerSearchResultDto Search(string query, int max, bool rebuild, string kind = "all")
         {
             EnsureIndex(rebuild);
             var q = Normalize(ToLatin(query?.Trim() ?? ""));
@@ -287,23 +342,28 @@ namespace FM27RTE.Plugin
             var res = new PlayerSearchResultDto { Indexed = _index.Count, IndexSeconds = Math.Round(_indexSeconds, 1) };
             if (words.Length == 0) return res;
 
-            var hits = _index.Where(x => words.All(w => x.norm.Contains(w))).ToList();
+            var hits = _index.Where(x => (kind != "players" || !x.staff) && (kind != "staff" || x.staff)
+                                         && words.All(w => x.norm.Contains(w))).ToList();
             res.Total = hits.Count;
             foreach (var h in hits
                          .OrderByDescending(x => x.norm.StartsWith(words[0]) || x.norm.Contains(" " + words[0]))
                          .ThenBy(x => x.name.Length)
                          .Take(max))
             {
-                if (!IsPlayer(h.addr)) continue; // объект мог исчезнуть (игрок завершил карьеру и т. п.)
+                int k = KindOf(h.addr);
+                if (k == 0 || (k == 2) != h.staff) continue; // объект мог исчезнуть (завершил карьеру и т. п.)
+                bool st = h.staff;
                 res.Players.Add(new PlayerBriefDto
                 {
                     Id = $"{h.addr:X}",
-                    Uid = U32(h.addr + Layout.Uid),
+                    Uid = st ? 0 : U32(h.addr + Layout.Uid),
                     Name = h.name,
-                    Club = ClubName(h.addr),
-                    BirthDate = Date(h.addr + Layout.BirthDate),
-                    Ca = U16(h.addr + Layout.CurrentAbility),
-                    Pa = (short)U16(h.addr + Layout.PotentialAbility)
+                    Club = ClubName(h.addr, st),
+                    BirthDate = Date(h.addr + (ulong)(st ? Layout.StaffBirthDate : Layout.BirthDate)),
+                    Ca = st ? 0 : U16(h.addr + Layout.CurrentAbility),
+                    Pa = st ? 0 : (short)U16(h.addr + Layout.PotentialAbility),
+                    IsStaff = st,
+                    Kind = st ? "Персонал" : "Игрок"
                 });
             }
             return res;
@@ -312,24 +372,46 @@ namespace FM27RTE.Plugin
         public PlayerDto Get(string id)
         {
             _mem.EnsureRtti();
-            if (!ulong.TryParse(id, NumberStyles.HexNumber, null, out var p) || !IsPlayer(p))
-                return null;
+            if (!ulong.TryParse(id, NumberStyles.HexNumber, null, out var p)) return null;
+            int kind = KindOf(p);
+            if (kind == 0) return null;
+            bool st = kind == 2;
 
             var dto = new PlayerDto
             {
                 Id = $"{p:X}",
-                Uid = U32(p + Layout.Uid),
-                FirstName = FirstName(p),
-                LastName = LastName(p),
+                IsStaff = st,
+                Uid = st ? 0 : U32(p + Layout.Uid),
+                FirstName = FirstName(p, st),
+                LastName = LastName(p, st),
                 CommonName = Str(Ptr(p + Layout.CommonNamePtr)),
-                FullName = Str(Ptr(p + Layout.FullNamePtr)),
-                Club = ClubName(p),
-                BirthDate = Date(p + Layout.BirthDate),
-                Ca = U16(p + Layout.CurrentAbility),
-                Pa = (short)U16(p + Layout.PotentialAbility),
-                Condition = U16(p + Layout.Condition),
-                Sharpness = U16(p + Layout.Sharpness)
+                FullName = Str(Ptr(p + (ulong)(st ? Layout.StaffFullNamePtr : Layout.FullNamePtr))),
+                Club = ClubName(p, st),
+                BirthDate = Date(p + (ulong)(st ? Layout.StaffBirthDate : Layout.BirthDate)),
+                Ca = U16(Small(p, Layout.CurrentAbility, st)),
+                Pa = (short)U16(Small(p, Layout.PotentialAbility, st)),
+                Condition = U16(Small(p, Layout.Condition, st)),
+                Sharpness = U16(Small(p, Layout.Sharpness, st)),
+                RepCurrent = U16(Small(p, Layout.RepCurrent, st)),
+                RepHome = U16(Small(p, Layout.RepHome, st)),
+                RepWorld = U16(Small(p, Layout.RepWorld, st))
             };
+
+            if (st)
+            {
+                var sa = MemoryScanner.ReadBytes(p + Layout.StaffAttributesStart, Layout.StaffAttributeCount);
+                if (sa != null)
+                    foreach (var (i, key, name, group) in StaffAttributeMap.All)
+                        dto.StaffAttributes.Add(new AttributeDto { Key = key, Name = name, Group = group, Internal = sa[i], Display = sa[i] });
+                ulong sc = ContractOf(p, true);
+                if (sc != 0)
+                {
+                    dto.WageWeekly = (int)U32(sc + Layout.ContractWage);
+                    dto.ContractEnd = Date(sc + Layout.ContractEnd);
+                    dto.ContractStart = Date(sc + Layout.ContractStart);
+                }
+                return dto;
+            }
 
             ulong contract = Ptr(p + Layout.ContractPtr);
             if (contract != 0)

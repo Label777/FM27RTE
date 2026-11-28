@@ -298,6 +298,14 @@ public partial class MainWindow : Window
     private async void PlayerSearch_Click(object sender, RoutedEventArgs e) => await SearchPlayersAsync(rebuild: false);
     private async void PlayerRebuild_Click(object sender, RoutedEventArgs e) => await SearchPlayersAsync(rebuild: true);
 
+    private string SearchKind => KindStaff.IsChecked == true ? "staff" : KindPlayers.IsChecked == true ? "players" : "all";
+
+    private async void Kind_Checked(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        if (PlayerSearchBox.Text.Trim().Length >= 2) await SearchPlayersAsync(rebuild: false);
+    }
+
     private async void PlayerSearchBox_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
         if (e.Key == System.Windows.Input.Key.Enter) await SearchPlayersAsync(rebuild: false);
@@ -321,7 +329,7 @@ public partial class MainWindow : Window
         PlayerSearchInfo.Text = rebuild ? "Обновляю список игроков из памяти игры…" : "Ищу… (первый поиск строит список игроков — пару секунд)";
         try
         {
-            var res = await _client.SearchPlayersAsync(conn, q, rebuild);
+            var res = await _client.SearchPlayersAsync(conn, q, rebuild, SearchKind);
             if (res == null) { PlayerSearchInfo.Text = "Плагин не ответил."; return; }
             PlayersList.ItemsSource = res.Players;
             // Один результат — сразу открываем карточку; иначе перечитываем открытого игрока, если он есть в списке.
@@ -329,8 +337,8 @@ public partial class MainWindow : Window
             if (res.Players.Count == 1) PlayersList.SelectedIndex = 0;
             else if (again != null) PlayersList.SelectedItem = again;
             PlayerSearchInfo.Text = q.Length == 0
-                ? $"Список обновлён: {res.Indexed:N0} игроков ({res.IndexSeconds} с)."
-                : $"Найдено: {res.Total:N0}{(res.Total > res.Players.Count ? $", показаны первые {res.Players.Count}" : "")}. Игроков в базе: {res.Indexed:N0}.";
+                ? $"Список обновлён: {res.Indexed:N0} человек ({res.IndexSeconds} с)."
+                : $"Найдено: {res.Total:N0}{(res.Total > res.Players.Count ? $", показаны первые {res.Players.Count}" : "")}. Людей в базе: {res.Indexed:N0}.";
         }
         catch (Exception ex)
         {
@@ -415,7 +423,66 @@ public partial class MainWindow : Window
         }
         void Info(string label, string value) { if (!string.IsNullOrEmpty(value)) Row(label, new TextBlock { Text = value }); }
 
+        Info("Тип", p.IsStaff ? "Персонал" : "Игрок");
         Info("Дата рождения", p.BirthDate);
+
+        // Репутация — у игроков и у персонала
+        var repC = FieldBox("rep_current", p.RepCurrent.ToString(), 70);
+        var repH = FieldBox("rep_home", p.RepHome.ToString(), 70);
+        var repW = FieldBox("rep_world", p.RepWorld.ToString(), 70);
+        var repRow = new StackPanel { Orientation = Orientation.Horizontal };
+        repRow.Children.Add(repC);
+        var maxRep = new Button { Content = "⭐  Репутация на максимум", Style = (Style)FindResource("Btn"), Margin = new Thickness(10, 0, 0, 0), Padding = new Thickness(10, 2, 10, 2) };
+        maxRep.Click += async (_, _) => { repC.Text = "10000"; repH.Text = "10000"; repW.Text = "10000"; await ApplyCardAsync(); };
+        repRow.Children.Add(maxRep);
+        Row("Репутация текущая (0–10000)", repRow);
+        Row("Репутация домашняя", repH);
+        Row("Репутация мировая", repW);
+
+        if (p.IsStaff)
+        {
+            if (!string.IsNullOrEmpty(p.ContractEnd))
+            {
+                Row("Зарплата в неделю", FieldBox("wage", p.WageWeekly.ToString(), 110));
+                Row("Контракт до", FieldBox("contract_end", p.ContractEnd, 110));
+            }
+            Info("В клубе с", p.ContractStart);
+
+            var swrap = new WrapPanel { Margin = new Thickness(0, 14, 0, 0) };
+            foreach (var grp in p.StaffAttributes.GroupBy(a => a.Group))
+            {
+                var box = new StackPanel { Width = 300, Margin = new Thickness(0, 0, 18, 16) };
+                box.Children.Add(new TextBlock { Text = grp.Key, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4) });
+                foreach (var a in grp)
+                {
+                    var g = new Grid { Margin = new Thickness(0, 1, 0, 1) };
+                    g.ColumnDefinitions.Add(new ColumnDefinition());
+                    g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(46) });
+                    g.Children.Add(new TextBlock { Text = a.Name, VerticalAlignment = VerticalAlignment.Center, Foreground = AttrBrush(a.Display) });
+                    var tb = FieldBox("staff:" + a.Key, a.Display.ToString(), 40);
+                    tb.FontWeight = FontWeights.SemiBold;
+                    Grid.SetColumn(tb, 1);
+                    g.Children.Add(tb);
+                    box.Children.Add(g);
+                }
+                swrap.Children.Add(box);
+            }
+            var allMax = new Button { Content = "🎓  Все атрибуты персонала на 20", Style = (Style)FindResource("Btn"), Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+            allMax.Click += async (_, _) =>
+            {
+                foreach (var kv in _fields.Where(f => f.Key.StartsWith("staff:")).ToList()) kv.Value.box.Text = "20";
+                await ApplyCardAsync();
+            };
+            PlayerCard.Children.Add(allMax);
+            PlayerCard.Children.Add(swrap);
+            PlayerCard.Children.Add(new TextBlock
+            {
+                Text = "Атрибуты персонала 1–20. В игре они показаны словами («Хорошие», «Превосходные»). Изменения действуют сразу; в сейв попадут, когда вы сохраните игру в FM.",
+                Foreground = muted, Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap
+            });
+            return;
+        }
+
         var cond = FieldBox("condition", (p.Condition / 100.0).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture), 70);
         var sharp = FieldBox("sharpness", (p.Sharpness / 100.0).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture), 70);
         var fitRow = new StackPanel { Orientation = Orientation.Horizontal };
@@ -525,6 +592,7 @@ public partial class MainWindow : Window
             catch (Exception ex)
             {
                 var name = field.StartsWith("attr:") ? _card.Attributes.FirstOrDefault(a => "attr:" + a.Key == field)?.Name ?? field
+                         : field.StartsWith("staff:") ? _card.StaffAttributes.FirstOrDefault(a => "staff:" + a.Key == field)?.Name ?? field
                          : field.StartsWith("pos:") && int.TryParse(field[4..], out var pi) && pi < PositionNames.Length ? PositionNames[pi] : field;
                 errors.Add($"{name}: {ex.Message}");
             }

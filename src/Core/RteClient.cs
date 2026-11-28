@@ -78,10 +78,10 @@ public class RteClient
         return err?.Error ?? resp.StatusCode.ToString();
     }
 
-    public async Task<PlayerSearchResultDto?> SearchPlayersAsync(PluginConnection c, string query, bool rebuild = false)
+    public async Task<PlayerSearchResultDto?> SearchPlayersAsync(PluginConnection c, string query, bool rebuild = false, string kind = "all")
     {
         using var resp = await _slow.SendAsync(Req(HttpMethod.Get, c,
-            "/api/players?max=200&q=" + Uri.EscapeDataString(query) + (rebuild ? "&rebuild=1" : "")));
+            "/api/players?max=200&kind=" + kind + "&q=" + Uri.EscapeDataString(query) + (rebuild ? "&rebuild=1" : "")));
         if (!resp.IsSuccessStatusCode)
         {
             var err = await resp.Content.ReadFromJsonAsync<ErrorDto>(RteProtocol.Json);
