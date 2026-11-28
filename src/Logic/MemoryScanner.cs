@@ -101,10 +101,17 @@ namespace FM27RTE.Plugin
 
         private static void Free(IntPtr p) { if (p != IntPtr.Zero) VirtualFree(p, IntPtr.Zero, MEM_RELEASE); }
 
+        /// <summary>Пользовательская часть адресного пространства x64 Windows.</summary>
+        internal static bool IsUserAddress(ulong a) => a >= 0x10000 && a < 0x7FFF_FFFF_0000;
+
         private static bool Read(ulong address, IntPtr dst, int size, out int read)
         {
+            read = 0;
+            if (size <= 0 || !IsUserAddress(address) || !IsUserAddress(address + (ulong)size - 1)) return false;
             bool ok = ReadProcessMemory(Self, (IntPtr)(long)address, dst, (IntPtr)size, out var r);
-            read = (int)r;
+            // Без проверяемого приведения (int)IntPtr: при сбое Windows может вернуть мусор в счётчике.
+            long n = r.ToInt64();
+            read = n < 0 || n > size ? (ok ? size : 0) : (int)n;
             return ok || read > 0;
         }
 
@@ -122,12 +129,14 @@ namespace FM27RTE.Plugin
         /// <summary>Запись в память игры. WriteProcessMemory не роняет игру при неверном адресе — просто вернёт false.</summary>
         internal static bool WriteBytes(ulong address, byte[] data)
         {
+            if (data.Length == 0 || !IsUserAddress(address) || !IsUserAddress(address + (ulong)data.Length - 1)) return false;
             return WriteProcessMemory(Self, (IntPtr)(long)address, data, (IntPtr)data.Length, out var w) && (long)w == data.Length;
         }
 
         internal static bool ReadQword(ulong address, out ulong value)
         {
             ulong v = 0;
+            if (!IsUserAddress(address) || !IsUserAddress(address + 7)) { value = 0; return false; }
             bool ok = ReadProcessMemory(Self, (IntPtr)(long)address, (IntPtr)(&v), (IntPtr)8, out var r) && (long)r == 8;
             value = v;
             return ok;
