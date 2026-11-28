@@ -176,7 +176,7 @@ public partial class MainWindow
         catch (Exception ex)
         {
             Updater.Log("Скаут: ошибка загрузки — " + ex.Message);
-            ScoutSummary.Text = ex is HttpRequestException or TaskCanceledException
+            ScoutSummary.Text = ex is System.Net.Http.HttpRequestException or TaskCanceledException
                 ? "Игра не отвечает. Убедитесь, что FM27 запущена и сейв загружен, и нажмите ещё раз."
                 : "Не удалось прочитать базу: " + ex.Message;
         }
