@@ -25,6 +25,7 @@ namespace FM27RTE.Plugin
         internal DevConsole Dev { get; private set; }
         internal PlayerReader Players { get; private set; }
         internal PlayerEditor Editor { get; private set; }
+        internal TransferService Transfers { get; private set; }
         private ApiRoutes _routes;
 
         public string Version =>
@@ -42,7 +43,9 @@ namespace FM27RTE.Plugin
             Memory = new MemoryScanner(host.Log, ResearchFolder);
             Players = new PlayerReader(Memory);
             Dev = new DevConsole(Memory, host.Log, ResearchFolder) { Players = Players };
-            Editor = new PlayerEditor(Players, ResearchFolder);
+            Transfers = new TransferService(Memory, Players);
+            Editor = new PlayerEditor(Players, ResearchFolder) { Transfers = Transfers };
+            Dev.Transfers = Transfers;
             _routes = new ApiRoutes(this);
             if (host.ResearchOnStart) Scanner.RunInBackground();
         }

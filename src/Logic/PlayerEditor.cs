@@ -271,6 +271,46 @@ namespace FM27RTE.Plugin
             }
         }
 
+        internal TransferService Transfers { get; set; }
+
+        /// <summary>Перевод игрока в команду (teamId пусто — команда пользователя). Пишется в журнал, откат — перевод обратно.</summary>
+        public EditResultDto Transfer(TransferRequestDto req)
+        {
+            lock (_lock)
+            {
+                if (Transfers == null) throw new InvalidOperationException("Переводы недоступны");
+                if (!ulong.TryParse(req?.PlayerId ?? "", NumberStyles.HexNumber, null, out var p) || !_reader.IsPlayer(p))
+                    throw new ArgumentException("Игрок не найден в памяти — повторите поиск.");
+                ulong to;
+                if (string.IsNullOrWhiteSpace(req.TeamId))
+                {
+                    var my = Transfers.MyTeam() ?? throw new InvalidOperationException("Не удалось определить ваш клуб. Выберите клуб вручную.");
+                    to = ulong.Parse(my.Id, NumberStyles.HexNumber);
+                }
+                else if (!ulong.TryParse(req.TeamId, NumberStyles.HexNumber, null, out to))
+                    throw new ArgumentException("Неверный идентификатор клуба");
+
+                var (from, dest, how) = Transfers.Transfer(p, to);
+                var rec = new EditRecordDto
+                {
+                    Seq = (_journal.Count == 0 ? 0 : _journal.Max(x => x.Seq)) + 1,
+                    Time = DateTime.Now.ToString("dd.MM HH:mm:ss"),
+                    PlayerId = $"{p:X}",
+                    PlayerName = _reader.DisplayName(p),
+                    Field = "transfer",
+                    FieldName = "Клуб (перевод)",
+                    OldValue = Transfers.ClubName(from),
+                    NewValue = Transfers.ClubName(dest),
+                    Address = $"{from:X}",
+                    OldBytes = $"{from:X}",
+                    NewBytes = $"{dest:X}"
+                };
+                _journal.Add(rec);
+                Save();
+                return new EditResultDto { Record = rec, Player = _reader.Get($"{p:X}") };
+            }
+        }
+
         public EditRecordDto Undo(int seq)
         {
             lock (_lock)
@@ -280,6 +320,17 @@ namespace FM27RTE.Plugin
                 if (!ulong.TryParse(rec.PlayerId, NumberStyles.HexNumber, null, out var p) || !_reader.IsPerson(p)
                     || _reader.DisplayName(p) != rec.PlayerName)
                     throw new InvalidOperationException("Игрок в памяти уже не тот (игра перезапускалась?) — откатить нельзя.");
+
+                if (rec.Field == "transfer")
+                {
+                    ulong fromTeam = ulong.Parse(rec.OldBytes, NumberStyles.HexNumber), toTeam = ulong.Parse(rec.NewBytes, NumberStyles.HexNumber);
+                    if (PlayerReader.Ptr(p + TransferService.PlayerTeam) != toTeam)
+                        throw new InvalidOperationException("Игрок уже не в той команде, куда его перевели — откат не выполнен.");
+                    Transfers.Transfer(p, fromTeam);
+                    rec.Undone = true;
+                    Save();
+                    return rec;
+                }
 
                 ulong addr = ulong.Parse(rec.Address, NumberStyles.HexNumber);
                 var oldBytes = FromHex(rec.OldBytes);

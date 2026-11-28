@@ -486,6 +486,8 @@ public partial class MainWindow : Window
             return;
         }
 
+        AddTransferBlock(p, muted);
+
         var cond = FieldBox("condition", (p.Condition / 100.0).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture), 70);
         var sharp = FieldBox("sharpness", (p.Sharpness / 100.0).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture), 70);
         var fitRow = new StackPanel { Orientation = Orientation.Horizontal };
@@ -550,6 +552,107 @@ public partial class MainWindow : Window
         });
     }
 
+    /// <summary>Перед первым изменением за сеанс — предложить резервную копию сейва. false — пользователь нажал «Отмена».</summary>
+    private bool AskBackup()
+    {
+        if (_backupAsked) return true;
+        var r = MessageBox.Show(this,
+            "Перед первым изменением сделать резервную копию последнего сейва?\n\n" +
+            "Изменения сначала действуют только в памяти игры. В сейв они попадут, когда вы сохраните игру — копия позволит вернуться назад.",
+            "FM27 RTE", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+        if (r == MessageBoxResult.Cancel) return false;
+        _backupAsked = true;
+        if (r == MessageBoxResult.Yes)
+        {
+            try
+            {
+                var path = SaveBackup.BackupLatest();
+                Updater.Log(path != null ? "Резервная копия сейва: " + path : "Сейвы FM27 не найдены для резервной копии");
+                if (path == null)
+                    MessageBox.Show(this, "Сейвы FM27 не найдены в папке «Документы\\Sports Interactive». Изменения всё равно можно сделать.", "FM27 RTE");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "Не удалось сделать копию: " + ex.Message, "FM27 RTE");
+            }
+        }
+        return true;
+    }
+
+    // ---------- перевод в другой клуб ----------
+    private void AddTransferBlock(PlayerDto p, Brush muted)
+    {
+        var box = new Border
+        {
+            BorderBrush = (Brush)FindResource("Muted"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(10), Margin = new Thickness(0, 4, 0, 12)
+        };
+        var stack = new StackPanel();
+        box.Child = stack;
+        stack.Children.Add(new TextBlock { Text = "Трансфер", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6) });
+
+        var mine = new Button { Content = "🏠  Трансфер в мой клуб", Style = (Style)FindResource("PrimaryBtn"), HorizontalAlignment = HorizontalAlignment.Left };
+        mine.Click += async (_, _) => await DoTransferAsync(p, "", null);
+        stack.Children.Add(mine);
+
+        var row = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+        var q = new TextBox { Width = 200, Margin = new Thickness(0, 0, 8, 0), VerticalContentAlignment = VerticalAlignment.Center, ToolTip = "Название клуба (можно часть: «Барс», «Liverpool»)" };
+        var find = new Button { Content = "🔎  Найти клуб", Style = (Style)FindResource("Btn") };
+        var combo = new ComboBox { Width = 330, Margin = new Thickness(8, 0, 8, 0), IsEnabled = false };
+        var go = new Button { Content = "➡  Перевести", Style = (Style)FindResource("Btn"), IsEnabled = false };
+        row.Children.Add(q); row.Children.Add(find); row.Children.Add(combo); row.Children.Add(go);
+        stack.Children.Add(row);
+        var hint = new TextBlock { Foreground = muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0),
+            Text = "Контракт (зарплата, срок) сохраняется, деньги клубам не переводятся. Делайте перевод, когда игра стоит на паузе (не во время обработки дня). Отменить можно в «Журнале»." };
+        stack.Children.Add(hint);
+
+        async Task Search()
+        {
+            if (Game == null || RteClient.ReadConnection(Game) is not { } conn) return;
+            if (q.Text.Trim().Length < 2) { hint.Text = "Введите хотя бы 2 буквы названия клуба."; return; }
+            find.IsEnabled = false; hint.Text = "Ищу клубы… (первый поиск может занять до минуты)";
+            try
+            {
+                var teams = await _client.FindTeamsAsync(conn, q.Text.Trim()) ?? new List<TeamBriefDto>();
+                combo.ItemsSource = teams.Select(t => new ComboBoxItem { Content = $"{t.Club}  ·  игроков {t.Players}", Tag = t }).ToList();
+                combo.IsEnabled = go.IsEnabled = teams.Count > 0;
+                if (teams.Count > 0) combo.SelectedIndex = 0;
+                hint.Text = teams.Count == 0 ? "Клубы не найдены." : $"Найдено клубов: {teams.Count}. Выберите и нажмите «Перевести».";
+            }
+            catch (Exception ex) { hint.Text = "Ошибка: " + ex.Message; }
+            finally { find.IsEnabled = true; }
+        }
+        find.Click += async (_, _) => await Search();
+        q.KeyDown += async (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) await Search(); };
+        go.Click += async (_, _) =>
+        {
+            if ((combo.SelectedItem as ComboBoxItem)?.Tag is TeamBriefDto t) await DoTransferAsync(p, t.Id, t.Club);
+        };
+        PlayerCard.Children.Add(box);
+    }
+
+    private async Task DoTransferAsync(PlayerDto p, string teamId, string? clubName)
+    {
+        if (Game == null || RteClient.ReadConnection(Game) is not { } conn) return;
+        try
+        {
+            if (string.IsNullOrEmpty(teamId))
+            {
+                var my = await _client.GetMyTeamAsync(conn);
+                if (my == null) { _cardStatus!.Text = "Не удалось определить ваш клуб — найдите его в поиске клуба ниже."; return; }
+                clubName = my.Club;
+            }
+            var name = $"{p.FirstName} {p.LastName}".Trim();
+            if (MessageBox.Show(this, $"Перевести {name} из «{p.Club}» в «{clubName}»?\n\nКонтракт сохранится, деньги не списываются. Отменить можно в «Журнале».",
+                    "FM27 RTE — трансфер", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            if (!AskBackup()) return;
+            var res = await _client.TransferAsync(conn, p.Id, teamId);
+            var msg = $"Готово: {name} → «{res?.Record?.NewValue ?? clubName}». Обновите экран в FM (откройте состав заново). Не забудьте сохранить игру.";
+            if (res?.Player != null) ShowPlayerCard(res.Player, msg); else _cardStatus!.Text = msg;
+        }
+        catch (Exception ex) { _cardStatus!.Text = "Перевод не выполнен: " + ex.Message; }
+    }
+
     private async Task ApplyCardAsync()
     {
         if (_card == null || Game == null || RteClient.ReadConnection(Game) is not { } conn) return;
@@ -557,31 +660,10 @@ public partial class MainWindow : Window
             .Select(f => (field: f.Key, value: f.Value.box.Text.Trim())).ToList();
         if (changes.Count == 0) { _cardStatus!.Text = "Нечего применять — вы ничего не изменили."; return; }
 
-        if (!_backupAsked)
-        {
-            var r = MessageBox.Show(this,
-                "Перед первым изменением сделать резервную копию последнего сейва?\n\n" +
-                "Изменения сначала действуют только в памяти игры. В сейв они попадут, когда вы сохраните игру — копия позволит вернуться назад.",
-                "FM27 RTE", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
-            if (r == MessageBoxResult.Cancel) return;
-            _backupAsked = true;
-            if (r == MessageBoxResult.Yes)
-            {
-                try
-                {
-                    var path = SaveBackup.BackupLatest();
-                    Updater.Log(path != null ? "Резервная копия сейва: " + path : "Сейвы FM27 не найдены для резервной копии");
-                    if (path == null)
-                        MessageBox.Show(this, "Сейвы FM27 не найдены в папке «Документы\\Sports Interactive». Изменения всё равно можно сделать.", "FM27 RTE");
-                }
-                catch (Exception ex)
-                {
-                    MessageBox.Show(this, "Не удалось сделать копию: " + ex.Message, "FM27 RTE");
-                }
-            }
-        }
+        if (!AskBackup()) return;
 
         int ok = 0;
+
         var errors = new List<string>();
         PlayerDto? latest = null;
         foreach (var (field, value) in changes)

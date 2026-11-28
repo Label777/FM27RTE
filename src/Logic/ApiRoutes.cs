@@ -86,6 +86,27 @@ namespace FM27RTE.Plugin
                     catch (InvalidOperationException ex) { return Resp.Error(ex.Message, 409); }
                 }
 
+                case "GET /api/teams":
+                {
+                    r.Query.TryGetValue("q", out var q);
+                    int max = r.Query.TryGetValue("max", out var m) && int.TryParse(m, out var mm) ? Math.Clamp(mm, 1, 200) : 40;
+                    return Resp.Json(_p.Transfers.FindTeams(q ?? "", max));
+                }
+
+                case "GET /api/myteam":
+                {
+                    var t = _p.Transfers.MyTeam();
+                    return t != null ? Resp.Json(t) : Resp.Error("Не удалось определить ваш клуб", 404);
+                }
+
+                case "POST /api/transfer":
+                {
+                    var req = System.Text.Json.JsonSerializer.Deserialize<TransferRequestDto>(r.Body ?? "", RteProtocol.Json);
+                    try { return Resp.Json(_p.Editor.Transfer(req)); }
+                    catch (ArgumentException ex) { return Resp.Error(ex.Message, 400); }
+                    catch (InvalidOperationException ex) { return Resp.Error(ex.Message, 409); }
+                }
+
                 case "GET /api/journal":
                     return Resp.Json(_p.Editor.Journal());
 

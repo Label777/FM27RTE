@@ -120,6 +120,27 @@ public class RteClient
     public Task<EditRecordDto?> UndoAsync(PluginConnection c, int seq) =>
         PostAsync<EditRecordDto>(c, "/api/undo", new UndoRequestDto { Seq = seq });
 
+    public Task<EditResultDto?> TransferAsync(PluginConnection c, string playerId, string teamId) =>
+        PostAsync<EditResultDto>(c, "/api/transfer", new TransferRequestDto { PlayerId = playerId, TeamId = teamId });
+
+    public async Task<List<TeamBriefDto>?> FindTeamsAsync(PluginConnection c, string query)
+    {
+        using var resp = await _slow.SendAsync(Req(HttpMethod.Get, c, "/api/teams?max=40&q=" + Uri.EscapeDataString(query)));
+        if (!resp.IsSuccessStatusCode)
+        {
+            var err = await resp.Content.ReadFromJsonAsync<ErrorDto>(RteProtocol.Json);
+            throw new InvalidOperationException(err?.Error ?? resp.StatusCode.ToString());
+        }
+        return await resp.Content.ReadFromJsonAsync<List<TeamBriefDto>>(RteProtocol.Json);
+    }
+
+    public async Task<TeamBriefDto?> GetMyTeamAsync(PluginConnection c)
+    {
+        using var resp = await _slow.SendAsync(Req(HttpMethod.Get, c, "/api/myteam"));
+        if (!resp.IsSuccessStatusCode) return null;
+        return await resp.Content.ReadFromJsonAsync<TeamBriefDto>(RteProtocol.Json);
+    }
+
     public async Task<List<EditRecordDto>?> GetJournalAsync(PluginConnection c)
     {
         using var resp = await _http.SendAsync(Req(HttpMethod.Get, c, "/api/journal"));

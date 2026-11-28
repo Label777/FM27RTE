@@ -23,6 +23,8 @@ namespace FM27RTE.Plugin
   find ТЕКСТ [МАКС]           — найти текст в памяти (UTF-8 и UTF-16), с владельцем
   findhex ""AA BB CC"" [МАКС]   — найти байты
   findptr АДРЕС [ОКНО] [МАКС] — кто ссылается на [АДРЕС, АДРЕС+ОКНО)
+  myteam                      — ваш клуб (команда, которую вы тренируете)
+  teams НАЗВАНИЕ              — клубы: основная команда, состав, куча памяти состава
   refs АДРЕС [МАКС]           — кто ссылается на объект; для ссылок из массивов — чей это массив (владелец, смещение, длина)
   findval ЧИСЛО РАЗМЕР [КЛАСС] [МАКС] — найти число (1/2/4/8 байт), можно только внутри объектов класса
   inst КЛАСС [МАКС]           — адреса объектов класса
@@ -38,6 +40,7 @@ namespace FM27RTE.Plugin
 
         private readonly MemoryScanner _mem;
         internal PlayerReader Players { get; set; }
+        internal TransferService Transfers { get; set; }
         private readonly Dictionary<string, (ulong addr, byte[] data, ulong contract, byte[] cdata)> _snaps = new Dictionary<string, (ulong, byte[], ulong, byte[])>();
         private readonly ManualLogSource _log;
         private readonly string _out;
@@ -153,6 +156,22 @@ namespace FM27RTE.Plugin
                 case "findptr": FindPtr(Num(t[1]), Int(t, 2, 8), Int(t, 3, 30), sb); break;
                 case "findval": FindVal(t, sb); break;
                 case "refs": Refs(Num(t[1]), Int(t, 2, 200), sb); break;
+                case "myteam":
+                {
+                    var m = Transfers?.MyTeam();
+                    sb.AppendLine(m == null ? "Ваш клуб не найден" : $"Ваш клуб: {m.Club}, команда 0x{m.Id}, игроков {m.Players}, сила {m.Strength}");
+                    break;
+                }
+                case "teams":
+                    foreach (var tm in Transfers.FindTeams(string.Join(" ", t.Skip(1)), 20))
+                    {
+                        ulong ta = ulong.Parse(tm.Id, NumberStyles.HexNumber);
+                        var sq = Transfers.Squad(ta);
+                        ulong b = sq?.b ?? 0;
+                        var heap = b != 0 ? TransferService.HeapOf(b, out var bs) : IntPtr.Zero;
+                        sb.AppendLine($"  0x{tm.Id}  {tm.Club} | игроков {tm.Players} | сила {tm.Strength} | состав 0x{b:X} cap {(sq == null ? 0 : (int)((sq.Value.c - sq.Value.b) / 8))} | куча {(heap == IntPtr.Zero ? "НЕ найдена" : $"0x{(long)heap:X}")}");
+                    }
+                    break;
                 case "inst": Inst(t[1], Int(t, 2, 10), sb); break;
                 case "classes":
                     var f = t.Count > 1 ? t[1] : "";

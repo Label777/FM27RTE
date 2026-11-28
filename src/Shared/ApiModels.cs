@@ -196,6 +196,20 @@ namespace FM27RTE.Shared
         public bool Undone { get; set; }
     }
 
+    public class TeamBriefDto
+    {
+        public string Id { get; set; } = "";      // адрес db::TEAM (hex)
+        public string Club { get; set; } = "";
+        public int Players { get; set; }
+        public int Strength { get; set; }         // сумма CA 11 лучших
+    }
+
+    public class TransferRequestDto
+    {
+        public string PlayerId { get; set; } = "";
+        public string TeamId { get; set; } = "";  // пусто — «мой клуб»
+    }
+
     public class EditResultDto
     {
         public EditRecordDto Record { get; set; }

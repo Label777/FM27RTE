@@ -222,7 +222,7 @@ namespace FM27RTE.Plugin
         }
 
         /// <summary>Строка движка: указатель на [u32 длина][utf8].</summary>
-        private static string Str(ulong lenPtr)
+        internal static string Str(ulong lenPtr)
         {
             if (lenPtr < 0x10000) return "";
             var lenBytes = MemoryScanner.ReadBytes(lenPtr, 4);
