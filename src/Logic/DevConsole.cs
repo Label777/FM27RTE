@@ -23,6 +23,7 @@ namespace FM27RTE.Plugin
   find ТЕКСТ [МАКС]           — найти текст в памяти (UTF-8 и UTF-16), с владельцем
   findhex ""AA BB CC"" [МАКС]   — найти байты
   findptr АДРЕС [ОКНО] [МАКС] — кто ссылается на [АДРЕС, АДРЕС+ОКНО)
+  refs АДРЕС [МАКС]           — кто ссылается на объект; для ссылок из массивов — чей это массив (владелец, смещение, длина)
   findval ЧИСЛО РАЗМЕР [КЛАСС] [МАКС] — найти число (1/2/4/8 байт), можно только внутри объектов класса
   inst КЛАСС [МАКС]           — адреса объектов класса
   classes ФИЛЬТР              — классы движка, в имени которых есть фильтр
@@ -151,6 +152,7 @@ namespace FM27RTE.Plugin
                     break;
                 case "findptr": FindPtr(Num(t[1]), Int(t, 2, 8), Int(t, 3, 30), sb); break;
                 case "findval": FindVal(t, sb); break;
+                case "refs": Refs(Num(t[1]), Int(t, 2, 200), sb); break;
                 case "inst": Inst(t[1], Int(t, 2, 10), sb); break;
                 case "classes":
                     var f = t.Count > 1 ? t[1] : "";
@@ -293,6 +295,79 @@ namespace FM27RTE.Plugin
                 var owner = _mem.FindOwner(at, 0x2000);
                 sb.AppendLine($"  0x{at:X} → 0x{val:X}  " +
                               (owner.cls != null ? $"поле {owner.cls} @0x{owner.obj:X}+0x{owner.offset:X}" : "владелец не найден"));
+            }
+        }
+
+        private bool IsObj(ulong p)
+        {
+            if (p < 0x10000 || p > 0x7FFF_FFFF_FFFF || (p & 7) != 0) return false;
+            return MemoryScanner.ReadQword(p, out var vt) && _mem.FindVtable(vt) >= 0;
+        }
+
+        // Ссылки на объект + разбор массивов указателей, в которых он лежит: начало/длина массива и кто на него указывает.
+        private void Refs(ulong target, int max, StringBuilder sb)
+        {
+            var hits = new List<ulong>();
+            _mem.ForEachHeapChunk((baseAddr, buf, len) =>
+            {
+                ulong* q = (ulong*)buf;
+                int n = len / 8;
+                for (int i = 0; i < n; i++)
+                    if (q[i] == target)
+                    {
+                        ulong at = baseAddr + (ulong)(i * 8);
+                        if (!hits.Contains(at)) hits.Add(at);
+                        if (hits.Count >= max) return false;
+                    }
+                return true;
+            }, overlap: 8);
+
+            var arrays = new List<(ulong at, ulong start, ulong end, string owner)>();
+            foreach (var at in hits)
+            {
+                var owner = _mem.FindOwner(at, 0x2000);
+                if (owner.cls != null) { arrays.Add((at, 0, 0, $"поле {owner.cls} @0x{owner.obj:X}+0x{owner.offset:X}")); continue; }
+                // массив: соседние qword тоже указывают на объекты (шаг 8) — ищем границы
+                ulong start = at, end = at + 8;
+                for (int k = 0; k < 20000 && MemoryScanner.ReadQword(start - 8, out var pv) && IsObj(pv); k++) start -= 8;
+                for (int k = 0; k < 20000 && MemoryScanner.ReadQword(end, out var nv) && IsObj(nv); k++) end += 8;
+                arrays.Add((at, start, end, null));
+            }
+
+            // один проход по памяти: кто указывает на начало каждого массива
+            var starts = new HashSet<ulong>(arrays.Where(a => a.owner == null).Select(a => a.start));
+            var who = new Dictionary<ulong, List<ulong>>();
+            if (starts.Count > 0)
+                _mem.ForEachHeapChunk((baseAddr, buf, len) =>
+                {
+                    ulong* q = (ulong*)buf;
+                    int n = len / 8;
+                    for (int i = 0; i < n; i++)
+                        if (starts.Contains(q[i]))
+                        {
+                            if (!who.TryGetValue(q[i], out var l)) who[q[i]] = l = new List<ulong>();
+                            ulong at = baseAddr + (ulong)(i * 8);
+                            if (l.Count < 4 && !l.Contains(at)) l.Add(at);
+                        }
+                    return true;
+                }, overlap: 8);
+
+            sb.AppendLine($"Ссылок на 0x{target:X}: {hits.Count}{(hits.Count >= max ? "+" : "")}");
+            foreach (var a in arrays)
+            {
+                if (a.owner != null) { sb.AppendLine($"  0x{a.at:X}  {a.owner}"); continue; }
+                int count = (int)((a.end - a.start) / 8), idx = (int)((a.at - a.start) / 8);
+                var cls = MemoryScanner.ReadQword(a.start, out var f) && MemoryScanner.ReadQword(f, out var vt) && _mem.FindVtable(vt) is int c && c >= 0 ? _mem.ClassNames[c] : "?";
+                sb.Append($"  0x{a.at:X}  массив 0x{a.start:X} [{idx}/{count}] из {cls}");
+                if (who.TryGetValue(a.start, out var refs))
+                    foreach (var r in refs)
+                    {
+                        var o = _mem.FindOwner(r, 0x4000);
+                        bool vec = MemoryScanner.ReadQword(r + 8, out var e) && e == a.end;
+                        sb.Append(o.cls != null ? $" ← {o.cls}+0x{o.offset:X}{(vec ? " (vector)" : "")}" : $" ← 0x{r:X}{(vec ? " (vector)" : "")}");
+                    }
+                else sb.Append(" ← (нет ссылок на начало)");
+                sb.AppendLine();
             }
         }
 
