@@ -7,28 +7,10 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using BepInEx.Logging;
-using FM27RTE.Shared;
+using FM27RTE.Host;
 
 namespace FM27RTE.Plugin
 {
-    internal class HttpRequestData
-    {
-        public string Method = "GET";
-        public string Path = "/";
-        public Dictionary<string, string> Query = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        public Dictionary<string, string> Headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        public string Body = "";
-    }
-
-    internal class HttpResponseData
-    {
-        public int Status = 200;
-        public string Body = "{}";
-        public static HttpResponseData Json(object o, int status = 200) =>
-            new HttpResponseData { Status = status, Body = System.Text.Json.JsonSerializer.Serialize(o, RteProtocol.Json) };
-        public static HttpResponseData Error(string message, int status) => Json(new ErrorDto { Error = message }, status);
-    }
-
     /// <summary>
     /// Минимальный HTTP/1.1 сервер на TcpListener. Слушает только 127.0.0.1,
     /// не требует прав администратора (в отличие от HttpListener / http.sys).
@@ -36,6 +18,7 @@ namespace FM27RTE.Plugin
     internal class MiniHttpServer
     {
         private const int MaxBody = 1024 * 1024;
+        private const string TokenHeader = "X-RTE-Token";
         private readonly TcpListener _listener;
         private readonly string _token;
         private readonly ManualLogSource _log;
@@ -85,16 +68,16 @@ namespace FM27RTE.Plugin
                     var req = Read(stream);
                     HttpResponseData resp;
                     if (req == null)
-                        resp = HttpResponseData.Error("bad request", 400);
-                    else if (!req.Headers.TryGetValue(RteProtocol.TokenHeader, out var tok) || tok != _token)
-                        resp = HttpResponseData.Error("Неверный токен", 401);
+                        resp = Error("bad request", 400);
+                    else if (!req.Headers.TryGetValue(TokenHeader, out var tok) || tok != _token)
+                        resp = Error("Неверный токен", 401);
                     else
                     {
                         try { resp = _handler(req); }
                         catch (Exception ex)
                         {
                             _log.LogError("[FM27 RTE] Ошибка API: " + ex);
-                            resp = HttpResponseData.Error(ex.Message, 500);
+                            resp = Error(ex.Message, 500);
                         }
                     }
                     Write(stream, resp);
@@ -190,6 +173,12 @@ namespace FM27RTE.Plugin
             return req;
         }
 
+        private static HttpResponseData Error(string message, int status) => new HttpResponseData
+        {
+            Status = status,
+            Body = "{\"error\":\"" + (message ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", " ").Replace("\n", " ") + "\"}"
+        };
+
         private static string ReadLine(Stream stream)
         {
             var sb = new StringBuilder();
@@ -219,7 +208,7 @@ namespace FM27RTE.Plugin
         private static string Reason(int s) => s switch
         {
             200 => "OK", 202 => "Accepted", 400 => "Bad Request", 401 => "Unauthorized",
-            404 => "Not Found", 409 => "Conflict", 501 => "Not Implemented", _ => "Error"
+            404 => "Not Found", 409 => "Conflict", 503 => "Service Unavailable", 501 => "Not Implemented", _ => "Error"
         };
     }
 }

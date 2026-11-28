@@ -21,7 +21,7 @@ namespace FM27RTE.Plugin
     /// Все рабочие буферы — в собственной нативной памяти, которую сканер пропускает,
     /// чтобы не находить копии собственных данных.
     /// </summary>
-    internal unsafe class MemoryScanner
+    internal unsafe class MemoryScanner : IDisposable
     {
         private const string EngineModuleName = "game_plugin.dll";
         private const int Chunk = 4 * 1024 * 1024;
@@ -199,6 +199,16 @@ namespace FM27RTE.Plugin
                 _modBase = (ulong)mod.BaseAddress.ToInt64();
                 _modSize = (ulong)mod.ModuleMemorySize;
                 ParseRtti();
+            }
+        }
+
+        public void Dispose()
+        {
+            lock (_rttiLock)
+            {
+                Free(_vtBlock); Free(_vtClassBlock);
+                _vtBlock = _vtClassBlock = IntPtr.Zero;
+                _vtCount = 0;
             }
         }
 

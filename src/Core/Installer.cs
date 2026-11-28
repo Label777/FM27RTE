@@ -21,6 +21,8 @@ public class Installer
 
     public static string PluginDir(string game) => Path.Combine(game, "BepInEx", "plugins", "FM27RTE");
     public static string PluginDll(string game) => Path.Combine(PluginDir(game), "FM27RTE.Plugin.dll");
+    public const string LogicFileName = "FM27RTE.Logic.bin";
+    public static string LogicPath(string game) => Path.Combine(PluginDir(game), LogicFileName);
     public static bool IsBepInExInstalled(string game) =>
         File.Exists(Path.Combine(game, "BepInEx", "core", "BepInEx.Unity.IL2CPP.dll"));
     public static bool IsPluginInstalled(string game) => File.Exists(PluginDll(game));
@@ -75,6 +77,8 @@ public class Installer
 
         Directory.CreateDirectory(PluginDir(game));
         File.Copy(src, PluginDll(game), overwrite: true);
+        var logic = Path.Combine(pluginSourceFolder, LogicFileName);
+        if (File.Exists(logic)) File.Copy(logic, LogicPath(game), overwrite: true);
         manifest.PluginVersion = typeof(Installer).Assembly.GetName().Version?.ToString(3) ?? "";
         WriteManifest(game, manifest);
         log.Report("Плагин FM27 RTE скопирован в " + PluginDir(game));

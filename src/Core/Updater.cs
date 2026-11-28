@@ -98,13 +98,21 @@ function Write-Log($m) {{ Add-Content -Path $log -Value ((Get-Date -Format 'yyyy
 try {{
   Write-Log 'Обновление до {version}: жду закрытия программы'
   try {{ Wait-Process -Id {pid} -Timeout 60 -ErrorAction SilentlyContinue }} catch {{ }}
+  # Ждём, пока закроются ВСЕ копии программы из этой папки (вторая копия держит файлы).
+  $exe = Join-Path {Q(dst)} 'FM27RTE.exe'
+  for ($i = 0; $i -lt 60; $i++) {{
+    $others = Get-Process -Name 'FM27RTE' -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -eq $exe }}
+    if (-not $others) {{ break }}
+    if ($i -eq 0) {{ Write-Log ('Жду закрытия других копий программы: ' + ($others | ForEach-Object {{ $_.Id }}) -join ',') }}
+    Start-Sleep -Seconds 1
+  }}
   Start-Sleep -Milliseconds 700
   # robocopy есть в любой Windows: сам повторяет попытки, если файл ещё занят. Код < 8 — успех.
   & robocopy.exe {Q(src)} {Q(dst)} /E /R:20 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
   $ok = $LASTEXITCODE -lt 8
   Write-Log ('robocopy: код ' + $LASTEXITCODE)
-  if ($ok) {{ Write-Log 'Файлы обновлены' }} else {{ Write-Log 'ОШИБКА: не удалось заменить файлы' }}
-  Start-Process -FilePath (Join-Path {Q(dst)} 'FM27RTE.exe') -ArgumentList '--updated', '{version}'
+  if ($ok) {{ Write-Log 'Файлы обновлены' }} else {{ Write-Log 'ОШИБКА: не удалось заменить файлы (заняты?)' }}
+  if ($ok) {{ Start-Process -FilePath $exe -ArgumentList '--updated', '{version}' }} else {{ Start-Process -FilePath $exe -ArgumentList '--update-failed', '{version}' }}
 }} catch {{
   Write-Log ('ОШИБКА: ' + $_.Exception.Message)
   Start-Process -FilePath (Join-Path {Q(dst)} 'FM27RTE.exe')
@@ -117,6 +125,7 @@ try {{
     // ---------- плагин в игре ----------
 
     public static string BundledPluginPath => Path.Combine(AppDir, "plugin", "FM27RTE.Plugin.dll");
+    public static string BundledLogicPath => Path.Combine(AppDir, "plugin", Installer.LogicFileName);
 
     public static Version? DllVersion(string path)
     {
@@ -124,30 +133,54 @@ try {{
         catch { return null; }
     }
 
-    /// <summary>Плагин в игре старше того, что лежит рядом с программой.</summary>
-    public static bool PluginUpdatePending(string game)
+    private static bool Newer(string bundled, string installed)
     {
-        if (!Installer.IsPluginInstalled(game)) return false;
-        var bundled = DllVersion(BundledPluginPath);
-        var installed = DllVersion(Installer.PluginDll(game));
-        return bundled != null && (installed == null || bundled > installed);
+        var b = DllVersion(bundled);
+        if (b == null) return false;
+        var i = DllVersion(installed);
+        return i == null || b > i;
     }
 
-    /// <summary>Обновляет плагин в игре. Вызывать только когда игра закрыта.</summary>
-    public static bool TryUpdatePlugin(string game, out string message)
+    /// <summary>Загрузчик плагина в игре старше того, что лежит рядом с программой (менять можно только при закрытой игре).</summary>
+    public static bool HostUpdatePending(string game) =>
+        Installer.IsPluginInstalled(game) && Newer(BundledPluginPath, Installer.PluginDll(game));
+
+    /// <summary>Логика плагина в игре старше — её можно менять даже при запущенной игре (подхватится сама).</summary>
+    public static bool LogicUpdatePending(string game) =>
+        Installer.IsPluginInstalled(game) && Newer(BundledLogicPath, Installer.LogicPath(game));
+
+    public static bool PluginUpdatePending(string game) => HostUpdatePending(game) || LogicUpdatePending(game);
+
+    /// <summary>
+    /// Обновляет плагин в игре. Логику — всегда (загрузчик подхватит её без перезапуска игры),
+    /// загрузчик — только когда игра закрыта.
+    /// </summary>
+    public static bool TryUpdatePlugin(string game, bool gameRunning, out string message)
     {
         message = "";
-        if (!PluginUpdatePending(game)) return false;
+        var done = new List<string>();
         try
         {
-            File.Copy(BundledPluginPath, Installer.PluginDll(game), overwrite: true);
-            message = $"Плагин в игре обновлён до {DllVersion(BundledPluginPath)?.ToString(3)}.";
-            return true;
+            if (LogicUpdatePending(game))
+            {
+                var tmp = Installer.LogicPath(game) + ".new";
+                File.Copy(BundledLogicPath, tmp, overwrite: true);
+                File.Move(tmp, Installer.LogicPath(game), overwrite: true); // атомарная замена
+                done.Add($"логика {DllVersion(BundledLogicPath)?.ToString(3)}" + (gameRunning ? " (подхватится в игре сама)" : ""));
+            }
+            if (!gameRunning && HostUpdatePending(game))
+            {
+                File.Copy(BundledPluginPath, Installer.PluginDll(game), overwrite: true);
+                done.Add($"загрузчик {DllVersion(BundledPluginPath)?.ToString(3)}");
+            }
         }
         catch (Exception ex)
         {
             message = "Не удалось обновить плагин в игре: " + ex.Message;
             return false;
         }
+        if (done.Count == 0) return false;
+        message = "Плагин в игре обновлён: " + string.Join(", ", done) + ".";
+        return true;
     }
 }

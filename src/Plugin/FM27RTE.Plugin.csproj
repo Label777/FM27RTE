@@ -6,14 +6,9 @@
     <RootNamespace>FM27RTE.Plugin</RootNamespace>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <!-- Плагин не ссылается на interop-сборки игры: всё через рефлексию.
-         Поэтому он собирается в GitHub Actions без копии игры и переживает патчи. -->
+    <!-- Загрузчик: BepInEx-плагин, локальный API и перезагружаемая логика (FM27RTE.Logic.bin).
+         Меняется редко: всё остальное живёт в src/Logic и обновляется без перезапуска игры. -->
   </PropertyGroup>
-
-  <ItemGroup>
-    <Compile Include="..\Shared\*.cs" Link="Shared\%(Filename)%(Extension)" />
-  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.*" IncludeAssets="compile" PrivateAssets="all" />

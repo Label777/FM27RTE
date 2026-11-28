@@ -39,8 +39,10 @@ jobs:
           "VERSION=$v" >> $env:GITHUB_ENV
           Write-Host "Версия: $v"
 
-      - name: Плагин
-        run: dotnet build src/Plugin/FM27RTE.Plugin.csproj -c Release -p:Version=${{ env.VERSION }}
+      - name: Плагин (загрузчик + логика)
+        run: |
+          dotnet build src/Plugin/FM27RTE.Plugin.csproj -c Release -p:Version=${{ env.VERSION }}
+          dotnet build src/Logic/FM27RTE.Logic.csproj -c Release -p:Version=${{ env.VERSION }}
 
       - name: Приложение
         run: dotnet publish src/App/FM27RTE.App.csproj -c Release -r win-x64 --self-contained true -p:Version=${{ env.VERSION }} -o out/FM27RTE
@@ -50,6 +52,8 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force out/FM27RTE/plugin | Out-Null
           Copy-Item src/Plugin/bin/Release/net6.0/FM27RTE.Plugin.dll out/FM27RTE/plugin/
+          # Логика — с расширением .bin: BepInEx её не трогает, её грузит наш загрузчик (с перезагрузкой на лету).
+          Copy-Item src/Logic/bin/Release/net6.0/FM27RTE.Logic.dll out/FM27RTE/plugin/FM27RTE.Logic.bin
           Compress-Archive -Path out/FM27RTE/* -DestinationPath "FM27RTE-${{ env.VERSION }}-win-x64.zip"
 
       - uses: actions/upload-artifact@v4

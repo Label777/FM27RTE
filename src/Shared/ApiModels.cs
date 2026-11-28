@@ -12,7 +12,7 @@ namespace FM27RTE.Shared
         public const string PluginName = "FM27 RTE";
         public const string TokenHeader = "X-RTE-Token";
         public const int DefaultPort = 27271;
-        public const int ApiVersion = 1;
+        public const int ApiVersion = 2;
 
         public static readonly JsonSerializerOptions Json = new JsonSerializerOptions
         {
@@ -26,6 +26,8 @@ namespace FM27RTE.Shared
     {
         public int ApiVersion { get; set; }
         public string PluginVersion { get; set; } = "";
+        /// <summary>Версия загрузчика (FM27RTE.Plugin.dll); PluginVersion — версия логики.</summary>
+        public string HostVersion { get; set; } = "";
         public string GameExe { get; set; } = "";
         public string GameVersion { get; set; } = "";
         public string BepInExVersion { get; set; } = "";

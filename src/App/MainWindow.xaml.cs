@@ -40,18 +40,31 @@ public partial class MainWindow : Window
         UpdateGameText();
 
         var args = Environment.GetCommandLineArgs();
-        var updIdx = Array.IndexOf(args, "--updated");
-        if (updIdx >= 0)
+        bool updateFailed = false;
+        int updIdx = Array.IndexOf(args, "--updated"), failIdx = Array.IndexOf(args, "--update-failed");
+        string? wanted = updIdx >= 0 && updIdx + 1 < args.Length ? args[updIdx + 1]
+                       : failIdx >= 0 && failIdx + 1 < args.Length ? args[failIdx + 1] : null;
+        if (wanted != null)
         {
-            VersionText.Text += " — обновлено ✓";
-            UpdateText.Text = $"Программа обновлена до версии {UpdateChecker.Current.ToString(3)}.";
+            // Защита от цикла: если после «обновления» версия не выросла, второй раз сами не ставим.
+            updateFailed = failIdx >= 0 || (Version.TryParse(wanted, out var w) && UpdateChecker.Current < UpdateChecker.Normalize(w));
+            if (updateFailed)
+            {
+                UpdateText.Text = $"Не удалось обновиться до {wanted}: файлы программы заняты. Закройте все окна FM27RTE и нажмите «Обновить сейчас». Подробности — update.log в папке программы.";
+                Updater.Log($"Обновление до {wanted} не применилось — автоустановка в этой сессии отключена");
+            }
+            else
+            {
+                VersionText.Text += " — обновлено ✓";
+                UpdateText.Text = $"Программа обновлена до версии {UpdateChecker.Current.ToString(3)}.";
+            }
         }
         AutoUpdateBox.IsChecked = _settings.AutoUpdate;
 
         _timer.Tick += async (_, _) => await RefreshStatusAsync();
         _timer.Start();
         _ = RefreshStatusAsync();
-        if (_settings.AutoUpdate) _ = CheckAndUpdateAsync(manual: false, autoInstall: true);
+        if (_settings.AutoUpdate) _ = CheckAndUpdateAsync(manual: false, autoInstall: !updateFailed);
         // Пока программа открыта, раз в 15 минут проверяем, не вышла ли новая версия, и показываем кнопку.
         _updateTimer.Tick += async (_, _) => await CheckAndUpdateAsync(manual: false);
         _updateTimer.Start();
@@ -70,6 +83,7 @@ public partial class MainWindow : Window
 
     // ---------- статус ----------
     private bool _refreshing;
+    private string _lastPlugMsg = "";
 
     private async Task RefreshStatusAsync()
     {
@@ -113,19 +127,18 @@ public partial class MainWindow : Window
             StSave.Text = "Сейв: неизвестно";
         }
 
-        // Плагин в игре обновляем сами, как только игра закрыта.
+        // Плагин в игре обновляем сами: логику — сразу (игра подхватит её без перезапуска),
+        // загрузчик — когда игра закрыта.
         if (Game != null && !_busy)
         {
-            if (running)
+            if ((Updater.TryUpdatePlugin(Game, running, out var plugMsg) || plugMsg.Length > 0) && plugMsg != _lastPlugMsg)
             {
-                if (Updater.PluginUpdatePending(Game))
-                    PluginUpdateText.Text = "Есть новый плагин — он установится сам, когда вы закроете игру.";
+                PluginUpdateText.Text = plugMsg;
+                Updater.Log(plugMsg);
+                _lastPlugMsg = plugMsg;
             }
-            else
-            {
-                Updater.TryUpdatePlugin(Game, out var plugMsg);
-                if (plugMsg.Length > 0) PluginUpdateText.Text = plugMsg;
-            }
+            else if (running && Updater.HostUpdatePending(Game))
+                PluginUpdateText.Text = "Новый загрузчик плагина установится, когда вы закроете игру (функции уже обновлены).";
         }
 
         InstallBtn.IsEnabled = UninstallBtn.IsEnabled = !_busy && Game != null && !running;
@@ -598,7 +611,9 @@ public partial class MainWindow : Window
         sb.AppendLine($"Windows: {Environment.OSVersion}");
         sb.AppendLine($"Папка программы: {Updater.AppDir} (запись: {YesNo(Updater.CanWriteAppDir())})");
         sb.AppendLine($"Автообновление: {YesNo(_settings.AutoUpdate)}, на GitHub: {_update?.Latest.ToString(3) ?? "не проверялось"}");
-        sb.AppendLine($"Плагин рядом с программой: {Updater.DllVersion(Updater.BundledPluginPath)?.ToString(3) ?? "нет"}, в игре: {Updater.DllVersion(Installer.PluginDll(g))?.ToString(3) ?? "нет"}");
+        sb.AppendLine($"Загрузчик рядом с программой: {Updater.DllVersion(Updater.BundledPluginPath)?.ToString(3) ?? "нет"}, в игре: {Updater.DllVersion(Installer.PluginDll(g))?.ToString(3) ?? "нет"}");
+        sb.AppendLine($"Логика рядом с программой: {Updater.DllVersion(Updater.BundledLogicPath)?.ToString(3) ?? "нет"}, в игре: {Updater.DllVersion(Installer.LogicPath(g))?.ToString(3) ?? "нет"}");
+        if (_status != null) sb.AppendLine($"В памяти игры: загрузчик {_status.HostVersion}, логика {_status.PluginVersion}");
         sb.AppendLine($"Папка игры: {g}");
         sb.AppendLine($"Проверка папки: {GameLocator.Validate(g).Message}");
         sb.AppendLine($"Игра запущена: {YesNo(running)}");
