@@ -23,14 +23,15 @@ public partial class MainWindow : Window
     private UpdateInfo? _update;
     private bool _busy;
 
-    private static readonly Brush Green = new SolidColorBrush(Color.FromRgb(0x3F, 0xB5, 0x7A));
-    private static readonly Brush Yellow = new SolidColorBrush(Color.FromRgb(0xE0, 0xB0, 0x40));
-    private static readonly Brush Red = new SolidColorBrush(Color.FromRgb(0xD0, 0x5A, 0x5A));
+    private static readonly Brush Green = AttrBrushConverter.Frozen("#46C38B");
+    private static readonly Brush Yellow = AttrBrushConverter.Frozen("#E0A93B");
+    private static readonly Brush Red = AttrBrushConverter.Frozen("#E5484D");
 
     public MainWindow()
     {
         InitializeComponent();
         VersionText.Text = "версия " + UpdateChecker.Current.ToString(3);
+        InitScout();
 
         if (string.IsNullOrEmpty(_settings.GamePath))
         {
@@ -75,9 +76,30 @@ public partial class MainWindow : Window
     // ---------- навигация ----------
     private void Nav_Click(object sender, RoutedEventArgs e)
     {
-        var target = (sender as FrameworkElement)?.Tag as string;
-        foreach (var page in new FrameworkElement[] { PageGame, PageInstall, PageResearch, PagePlayers, PageJournal, PageConsole, PageUpdates })
-            page.Visibility = page.Name == target ? Visibility.Visible : Visibility.Collapsed;
+        if ((sender as FrameworkElement)?.Tag is string target) ShowPage(target);
+    }
+
+    /// <summary>Показать страницу: подсветить пункт меню и плавно проявить содержимое (если система не просит меньше анимаций).</summary>
+    private void ShowPage(string target)
+    {
+        FrameworkElement? shown = null;
+        foreach (var page in new FrameworkElement[] { PageScout, PageGame, PageInstall, PageResearch, PagePlayers, PageJournal, PageConsole, PageUpdates })
+        {
+            bool on = page.Name == target;
+            if (on && page.Visibility != Visibility.Visible) shown = page;
+            page.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        }
+        foreach (var nav in new RadioButton[] { NavScout, NavPlayers, NavJournal, NavGame, NavInstall, NavUpdates, NavResearch, NavConsole })
+            nav.IsChecked = (string)nav.Tag == target;
+        if (shown != null && SystemParameters.ClientAreaAnimation)
+        {
+            var move = new TranslateTransform(0, 8);
+            shown.RenderTransform = move;
+            var ease = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut };
+            var dur = TimeSpan.FromMilliseconds(180);
+            shown.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, dur) { EasingFunction = ease });
+            move.BeginAnimation(TranslateTransform.YProperty, new System.Windows.Media.Animation.DoubleAnimation(8, 0, dur) { EasingFunction = ease });
+        }
         if (target == "PageResearch") _ = LoadResearchAsync(quiet: true);
         if (target == "PageJournal") _ = LoadJournalAsync();
     }
@@ -112,20 +134,11 @@ public partial class MainWindow : Window
         {
             DotPlugin.Fill = Green;
             StPlugin.Text = $"Плагин: на связи (v{_status.PluginVersion})";
-            DotSave.Fill = _status.SaveLoaded == true ? Green : Yellow;
-            StSave.Text = _status.SaveLoaded switch
-            {
-                true => "Сейв: загружен",
-                false => "Сейв: не загружен",
-                null => "Сейв: появится на этапе 2"
-            };
         }
         else
         {
             DotPlugin.Fill = running ? Yellow : Red;
             StPlugin.Text = "Плагин: нет связи";
-            DotSave.Fill = Brushes.Gray;
-            StSave.Text = "Сейв: неизвестно";
         }
 
         // Плагин в игре обновляем сами: логику — сразу (игра подхватит её без перезапуска),
@@ -376,13 +389,14 @@ public partial class MainWindow : Window
     {
         var tb = new TextBox
         {
-            Text = value, Width = width, Padding = new Thickness(4, 1, 4, 1), HorizontalContentAlignment = HorizontalAlignment.Right,
-            Background = (Brush)FindResource("Bg"), Foreground = (Brush)FindResource("Text"), BorderBrush = (Brush)FindResource("Line")
+            Text = value, Width = width, Padding = new Thickness(6, 3, 6, 3), HorizontalContentAlignment = HorizontalAlignment.Right
         };
+        System.Windows.Documents.Typography.SetNumeralAlignment(tb, FontNumeralAlignment.Tabular);
         tb.TextChanged += (_, _) =>
         {
             bool changed = _fields.TryGetValue(field, out var f) && tb.Text.Trim() != f.original;
-            tb.BorderBrush = changed ? Yellow : (Brush)FindResource("Line");
+            // изменённое поле — янтарная рамка, как у главных действий
+            tb.BorderBrush = changed ? (Brush)FindResource("Accent") : (Brush)FindResource("LineStrong");
         };
         _fields[field] = (tb, value);
         return tb;
@@ -400,9 +414,9 @@ public partial class MainWindow : Window
         PlayerCard.Children.Add(new TextBlock { Text = p.Club, FontSize = 16, Margin = new Thickness(0, 4, 0, 8) });
 
         var buttons = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
-        var apply = new Button { Content = "💾  Применить изменения", Style = (Style)FindResource("PrimaryBtn") };
+        var apply = new Button { Content = IconText("\uE74E", "Применить изменения"), Style = (Style)FindResource("PrimaryBtn") };
         apply.Click += async (_, _) => await ApplyCardAsync();
-        var reset = new Button { Content = "↺  Сбросить ввод", Style = (Style)FindResource("Btn") };
+        var reset = new Button { Content = IconText("\uE7A7", "Сбросить ввод"), Style = (Style)FindResource("Btn") };
         reset.Click += (_, _) => { if (_card != null) ShowPlayerCard(_card); };
         buttons.Children.Add(apply);
         buttons.Children.Add(reset);
@@ -432,7 +446,7 @@ public partial class MainWindow : Window
         var repW = FieldBox("rep_world", p.RepWorld.ToString(), 70);
         var repRow = new StackPanel { Orientation = Orientation.Horizontal };
         repRow.Children.Add(repC);
-        var maxRep = new Button { Content = "⭐  Репутация на максимум", Style = (Style)FindResource("Btn"), Margin = new Thickness(10, 0, 0, 0), Padding = new Thickness(10, 2, 10, 2) };
+        var maxRep = new Button { Content = IconText("\uE734", "Репутация на максимум"), Style = (Style)FindResource("Btn"), Margin = new Thickness(10, 0, 0, 0), Padding = new Thickness(10, 2, 10, 2) };
         maxRep.Click += async (_, _) => { repC.Text = "10000"; repH.Text = "10000"; repW.Text = "10000"; await ApplyCardAsync(); };
         repRow.Children.Add(maxRep);
         Row("Репутация текущая (0–10000)", repRow);
@@ -469,7 +483,7 @@ public partial class MainWindow : Window
                 }
                 swrap.Children.Add(box);
             }
-            var allMax = new Button { Content = "🎓  Все атрибуты персонала на 20", Style = (Style)FindResource("Btn"), Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+            var allMax = new Button { Content = IconText("\uE7C3", "Все атрибуты персонала на 20"), Style = (Style)FindResource("Btn"), Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
             allMax.Click += async (_, _) =>
             {
                 // только сопоставленные атрибуты; «Байт N» (ещё не определённые) не трогаем
@@ -492,7 +506,7 @@ public partial class MainWindow : Window
         var sharp = FieldBox("sharpness", (p.Sharpness / 100.0).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture), 70);
         var fitRow = new StackPanel { Orientation = Orientation.Horizontal };
         fitRow.Children.Add(cond);
-        var fullFit = new Button { Content = "💪  Полная форма", Style = (Style)FindResource("Btn"), Margin = new Thickness(10, 0, 0, 0), Padding = new Thickness(10, 2, 10, 2) };
+        var fullFit = new Button { Content = IconText("\uE95E", "Полная форма"), Style = (Style)FindResource("Btn"), Margin = new Thickness(10, 0, 0, 0), Padding = new Thickness(10, 2, 10, 2) };
         fullFit.Click += async (_, _) => { cond.Text = "100"; sharp.Text = "100"; await ApplyCardAsync(); };
         fitRow.Children.Add(fullFit);
         Row("Физическая форма, %", fitRow);
@@ -584,26 +598,26 @@ public partial class MainWindow : Window
     {
         var box = new Border
         {
-            BorderBrush = (Brush)FindResource("Muted"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(10), Margin = new Thickness(0, 4, 0, 12)
+            Background = (Brush)FindResource("Raised"), BorderBrush = (Brush)FindResource("Line"), BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(0, 4, 0, 14)
         };
         var stack = new StackPanel();
         box.Child = stack;
-        stack.Children.Add(new TextBlock { Text = "Трансфер", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6) });
+        stack.Children.Add(new TextBlock { Text = "Трансфер", Style = (Style)FindResource("H2") });
 
         var mineRow = new StackPanel { Orientation = Orientation.Horizontal };
-        var mine = new Button { Content = "🏠  Трансфер в мой клуб", Style = (Style)FindResource("PrimaryBtn") };
+        var mine = new Button { Content = IconText("\uE80F", "Трансфер в мой клуб"), Style = (Style)FindResource("PrimaryBtn") };
         var mineInfo = new TextBlock { Foreground = muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0),
             Text = string.IsNullOrEmpty(_settings.MyClub) ? "мой клуб ещё не выбран" : "мой клуб: " + _settings.MyClub };
         mineRow.Children.Add(mine); mineRow.Children.Add(mineInfo);
         stack.Children.Add(mineRow);
 
         var row = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-        var q = new TextBox { Width = 200, Margin = new Thickness(0, 0, 8, 0), VerticalContentAlignment = VerticalAlignment.Center, ToolTip = "Название клуба (можно часть: «Барс», «Liverpool»)" };
-        var find = new Button { Content = "🔎  Найти клуб", Style = (Style)FindResource("Btn") };
-        var combo = new ComboBox { Width = 330, Margin = new Thickness(8, 0, 8, 0), IsEnabled = false, Foreground = Brushes.Black };
-        var go = new Button { Content = "➡  Перевести", Style = (Style)FindResource("Btn"), IsEnabled = false };
-        var setMine = new Button { Content = "⭐  Это мой клуб", Style = (Style)FindResource("Btn"), IsEnabled = false, Margin = new Thickness(8, 0, 0, 0) };
+        var q = new TextBox { Width = 200, Margin = new Thickness(0, 0, 8, 8), VerticalContentAlignment = VerticalAlignment.Center, ToolTip = "Название клуба (можно часть: «Барс», «Liverpool»)" };
+        var find = new Button { Content = IconText("\uE721", "Найти клуб"), Style = (Style)FindResource("Btn") };
+        var combo = new ComboBox { Width = 330, Margin = new Thickness(8, 0, 8, 8), IsEnabled = false };
+        var go = new Button { Content = IconText("\uE72A", "Перевести"), Style = (Style)FindResource("Btn"), IsEnabled = false };
+        var setMine = new Button { Content = IconText("\uE734", "Это мой клуб"), Style = (Style)FindResource("Btn"), IsEnabled = false, Margin = new Thickness(8, 0, 0, 0) };
         row.Children.Add(q); row.Children.Add(find); row.Children.Add(combo); row.Children.Add(go); row.Children.Add(setMine);
         stack.Children.Add(row);
         var hint = new TextBlock { Foreground = muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0),
@@ -618,7 +632,7 @@ public partial class MainWindow : Window
             try
             {
                 var teams = await _client.FindTeamsAsync(conn, q.Text.Trim()) ?? new List<TeamBriefDto>();
-                combo.ItemsSource = teams.Select(t => new ComboBoxItem { Content = $"{t.Club}  ·  игроков {t.Players}", Tag = t, Foreground = Brushes.Black }).ToList();
+                combo.ItemsSource = teams.Select(t => new ComboBoxItem { Content = $"{t.Club}  ·  игроков {t.Players}", Tag = t }).ToList();
                 combo.IsEnabled = go.IsEnabled = setMine.IsEnabled = teams.Count > 0;
                 if (teams.Count > 0) combo.SelectedIndex = 0;
                 hint.Text = teams.Count == 0 ? "Клубы не найдены." : $"Найдено клубов: {teams.Count}. Выберите и нажмите «Перевести».";
@@ -635,49 +649,58 @@ public partial class MainWindow : Window
             _settings.Save();
             mineInfo.Text = "мой клуб: " + t.Club;
             hint.Text = $"Запомнил: ваш клуб — «{t.Club}». Теперь работает кнопка «Трансфер в мой клуб».";
+            ScoutMyClub.ToolTip = "Мой клуб: " + t.Club;
         };
         mine.Click += async (_, _) =>
         {
-            if (string.IsNullOrEmpty(_settings.MyClub))
-            {
-                hint.Text = "Сначала один раз укажите свой клуб: введите его название, нажмите «Найти клуб», выберите его и нажмите «⭐ Это мой клуб».";
-                q.Focus();
-                return;
-            }
-            if (Game == null || RteClient.ReadConnection(Game) is not { } conn) return;
+            if (string.IsNullOrEmpty(_settings.MyClub)) q.Focus();
             mine.IsEnabled = false;
-            hint.Text = "Ищу ваш клуб… (первый поиск может занять до минуты)";
-            try
-            {
-                var teams = await _client.FindTeamsAsync(conn, _settings.MyClub.Replace(" (жен.)", "")) ?? new List<TeamBriefDto>();
-                var my = teams.FirstOrDefault(t => t.Club == _settings.MyClub);
-                if (my == null) { hint.Text = $"Клуб «{_settings.MyClub}» не найден в памяти игры. Выберите свой клуб заново."; return; }
-                await DoTransferAsync(p, my.Id, my.Club);
-            }
-            catch (Exception ex) { hint.Text = "Ошибка: " + ex.Message; }
+            try { await TransferToMyClubAsync(p, s => hint.Text = s); }
             finally { mine.IsEnabled = true; }
         };
         go.Click += async (_, _) =>
         {
-            if ((combo.SelectedItem as ComboBoxItem)?.Tag is TeamBriefDto t) await DoTransferAsync(p, t.Id, t.Club);
+            if ((combo.SelectedItem as ComboBoxItem)?.Tag is TeamBriefDto t) await DoTransferAsync(p, t.Id, t.Club, s => hint.Text = s);
         };
         PlayerCard.Children.Add(box);
     }
 
-    private async Task DoTransferAsync(PlayerDto p, string teamId, string? clubName)
+    /// <summary>«Трансфер в мой клуб»: находит сохранённый клуб пользователя и переводит. Возвращает новый клуб или null.</summary>
+    internal async Task<string?> TransferToMyClubAsync(PlayerDto p, Action<string> report)
     {
-        if (Game == null || RteClient.ReadConnection(Game) is not { } conn) return;
+        if (string.IsNullOrEmpty(_settings.MyClub))
+        {
+            report("Сначала один раз укажите свой клуб: в редакторе, в блоке «Трансфер», найдите клуб, выберите его и нажмите «Это мой клуб».");
+            return null;
+        }
+        if (Game == null || RteClient.ReadConnection(Game) is not { } conn) return null;
+        report("Ищу ваш клуб… (первый поиск может занять до минуты)");
+        try
+        {
+            var teams = await _client.FindTeamsAsync(conn, _settings.MyClub.Replace(" (жен.)", "")) ?? new List<TeamBriefDto>();
+            var my = teams.FirstOrDefault(t => t.Club == _settings.MyClub);
+            if (my == null) { report($"Клуб «{_settings.MyClub}» не найден в памяти игры. Выберите свой клуб заново."); return null; }
+            return await DoTransferAsync(p, my.Id, my.Club, report) ? my.Club : null;
+        }
+        catch (Exception ex) { report("Ошибка: " + ex.Message); return null; }
+    }
+
+    private async Task<bool> DoTransferAsync(PlayerDto p, string teamId, string? clubName, Action<string> report)
+    {
+        if (Game == null || RteClient.ReadConnection(Game) is not { } conn) return false;
         try
         {
             var name = $"{p.FirstName} {p.LastName}".Trim();
             if (MessageBox.Show(this, $"Перевести {name} из «{p.Club}» в «{clubName}»?\n\nКонтракт сохранится, деньги не списываются. Отменить можно в «Журнале».",
-                    "FM27 RTE — трансфер", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-            if (!AskBackup()) return;
+                    "FM27 RTE — трансфер", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) { report("Перевод отменён."); return false; }
+            if (!AskBackup()) return false;
             var res = await _client.TransferAsync(conn, p.Id, teamId);
             var msg = $"Готово: {name} → «{res?.Record?.NewValue ?? clubName}». Откройте состав в FM заново, чтобы увидеть изменения. Не забудьте сохранить игру.";
-            if (res?.Player != null) ShowPlayerCard(res.Player, msg); else _cardStatus!.Text = msg;
+            report(msg);
+            if (res?.Player != null && _card?.Id == p.Id) ShowPlayerCard(res.Player, msg);
+            return true;
         }
-        catch (Exception ex) { _cardStatus!.Text = "Перевод не выполнен: " + ex.Message; }
+        catch (Exception ex) { report("Перевод не выполнен: " + ex.Message); return false; }
     }
 
     private async Task ApplyCardAsync()

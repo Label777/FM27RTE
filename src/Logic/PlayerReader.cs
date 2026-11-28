@@ -408,6 +408,13 @@ namespace FM27RTE.Plugin
             return res;
         }
 
+        /// <summary>Адреса и имена всех игроков из индекса (без персонала).</summary>
+        internal List<(ulong addr, string name)> IndexedPlayers(bool rebuild)
+        {
+            EnsureIndex(rebuild);
+            lock (_lock) return _index.Where(x => !x.staff).Select(x => (x.addr, x.name)).ToList();
+        }
+
         public PlayerDto Get(string id)
         {
             _mem.EnsureRtti();

@@ -86,6 +86,13 @@ namespace FM27RTE.Plugin
                     catch (InvalidOperationException ex) { return Resp.Error(ex.Message, 409); }
                 }
 
+                case "GET /api/scout":
+                {
+                    bool rebuild = r.Query.TryGetValue("rebuild", out var rb) && rb == "1";
+                    try { return Resp.Json(_p.Scout.Load(rebuild)); }
+                    catch (InvalidOperationException ex) { return Resp.Error(ex.Message, 409); }
+                }
+
                 case "GET /api/teams":
                 {
                     r.Query.TryGetValue("q", out var q);

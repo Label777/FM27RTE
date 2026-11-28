@@ -110,6 +110,37 @@ namespace FM27RTE.Shared
         public string Commands { get; set; } = "";
     }
 
+    /// <summary>Строка таблицы «Скаут» (вся база игроков одним запросом).</summary>
+    public class ScoutRowDto
+    {
+        public string Id { get; set; } = "";
+        public uint Uid { get; set; }
+        public string Name { get; set; } = "";
+        public int Age { get; set; }
+        public string Born { get; set; } = "";
+        public string Club { get; set; } = "";
+        public bool Women { get; set; }
+        public string Pos { get; set; } = "";       // «З(Ц), ОП» — позиции с уровнем ≥ 15
+        public int PosMask { get; set; }            // бит i — позиция i (порядок Layout) освоена (≥ 15)
+        public int Ca { get; set; }
+        public int Pa { get; set; }
+        public int Wage { get; set; }               // £ в неделю
+        public string Until { get; set; } = "";     // контракт до
+        public int Cond { get; set; }               // физформа 0–100
+        public int Rep { get; set; }                // мировая репутация 0–10000
+        public string Attrs { get; set; } = "";     // base64 54 байт атрибутов 1–100 (порядок AttributeMap)
+    }
+
+    public class ScoutResultDto
+    {
+        public string GameDate { get; set; } = "";
+        public int ElapsedMs { get; set; }
+        public List<ScoutRowDto> Players { get; set; } = new List<ScoutRowDto>();
+        public List<string> AttributeKeys { get; set; } = new List<string>();
+        public List<string> AttributeNames { get; set; } = new List<string>();
+        public List<string> AttributeGroups { get; set; } = new List<string>();
+    }
+
     public class PlayerBriefDto
     {
         /// <summary>Адрес объекта в памяти игры (hex) — идентификатор на время сессии.</summary>

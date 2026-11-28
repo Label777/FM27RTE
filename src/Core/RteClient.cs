@@ -13,6 +13,19 @@ public class RteClient
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(3) };
     // Первый поиск строит индекс игроков (сканирование памяти) — нужен запас по времени.
     private readonly HttpClient _slow = new() { Timeout = TimeSpan.FromSeconds(90) };
+    private readonly HttpClient _bulk = new() { Timeout = TimeSpan.FromMinutes(5) };
+
+    /// <summary>Вся база игроков для «Скаута» (десятки тысяч строк, первый раз — со сканированием памяти).</summary>
+    public async Task<ScoutResultDto?> LoadScoutAsync(PluginConnection c)
+    {
+        using var resp = await _bulk.SendAsync(Req(HttpMethod.Get, c, "/api/scout"), HttpCompletionOption.ResponseHeadersRead);
+        if (!resp.IsSuccessStatusCode)
+        {
+            var err = await resp.Content.ReadFromJsonAsync<ErrorDto>(RteProtocol.Json);
+            throw new InvalidOperationException(err?.Error ?? resp.StatusCode.ToString());
+        }
+        return await resp.Content.ReadFromJsonAsync<ScoutResultDto>(RteProtocol.Json);
+    }
 
     public static string ConfigPath(string game) =>
         Path.Combine(game, "BepInEx", "config", RteProtocol.PluginGuid + ".cfg");
