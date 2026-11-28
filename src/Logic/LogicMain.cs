@@ -40,8 +40,8 @@ namespace FM27RTE.Plugin
             Directory.CreateDirectory(ResearchFolder);
             Scanner = new TypeScanner(host.Log, ResearchFolder, host.Keywords, host.ScanAllAssemblies);
             Memory = new MemoryScanner(host.Log, ResearchFolder);
-            Dev = new DevConsole(Memory, host.Log, ResearchFolder);
             Players = new PlayerReader(Memory);
+            Dev = new DevConsole(Memory, host.Log, ResearchFolder) { Players = Players };
             Editor = new PlayerEditor(Players, ResearchFolder);
             _routes = new ApiRoutes(this);
             if (host.ResearchOnStart) Scanner.RunInBackground();

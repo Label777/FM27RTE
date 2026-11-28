@@ -26,9 +26,15 @@ namespace FM27RTE.Plugin
   findval ЧИСЛО РАЗМЕР [КЛАСС] [МАКС] — найти число (1/2/4/8 байт), можно только внутри объектов класса
   inst КЛАСС [МАКС]           — адреса объектов класса
   classes ФИЛЬТР              — классы движка, в имени которых есть фильтр
-  field КЛАСС СМЕЩЕНИЕ РАЗМЕР [МАКС] — значения поля у первых объектов класса";
+  field КЛАСС СМЕЩЕНИЕ РАЗМЕР [МАКС] — значения поля у первых объектов класса
+  player ИМЯ                  — найти игрока: адрес, клуб, байты позиций
+  snap ИМЯ [ДЛИНА]            — запомнить объект игрока (и его контракт) для сравнения
+  diff ИМЯ                    — что изменилось в объекте с момента snap
+  scanfields КЛАСС ДЛИНА РАЗМЕР [N] — статистика каждого поля по N объектам класса (поиск полей по диапазону)";
 
         private readonly MemoryScanner _mem;
+        internal PlayerReader Players { get; set; }
+        private readonly Dictionary<string, (ulong addr, byte[] data, ulong contract, byte[] cdata)> _snaps = new Dictionary<string, (ulong, byte[], ulong, byte[])>();
         private readonly ManualLogSource _log;
         private readonly string _out;
         private int _running;
@@ -149,6 +155,10 @@ namespace FM27RTE.Plugin
                         sb.AppendLine("  " + n);
                     break;
                 case "field": Field(t, sb); break;
+                case "player": PlayerCmd(string.Join(" ", t.Skip(1)), sb); break;
+                case "snap": Snap(t, sb); break;
+                case "diff": Diff(string.Join(" ", t.Skip(1)), sb); break;
+                case "scanfields": ScanFields(t, sb); break;
                 default: sb.AppendLine("Неизвестная команда. help — список команд."); break;
             }
         }
@@ -355,6 +365,92 @@ namespace FM27RTE.Plugin
             var list = Instances(cls, max);
             sb.AppendLine($"{cls}: {list.Count}");
             foreach (var a in list) sb.AppendLine($"  0x{a:X}");
+        }
+
+        private ulong FindPlayer(string q, StringBuilder sb)
+        {
+            var res = Players.Search(q, 5, false);
+            if (res.Players.Count == 0) { sb.AppendLine("Игрок не найден: " + q); return 0; }
+            if (res.Players.Count > 1)
+                sb.AppendLine("Найдено несколько, беру первого: " + string.Join("; ", res.Players.Select(p => $"{p.Name} ({p.Club})")));
+            return ulong.Parse(res.Players[0].Id, NumberStyles.HexNumber);
+        }
+
+        private void PlayerCmd(string q, StringBuilder sb)
+        {
+            var res = Players.Search(q, 10, false);
+            sb.AppendLine($"Найдено: {res.Total}");
+            foreach (var p in res.Players)
+            {
+                ulong a = ulong.Parse(p.Id, NumberStyles.HexNumber);
+                var pos = MemoryScanner.ReadBytes(a + Layout.PlayingData + Layout.Positions, 15);
+                sb.AppendLine($"  0x{p.Id}  {p.Name} | {p.Club} | CA {p.Ca} PA {p.Pa} | позиции: {(pos == null ? "?" : string.Join(" ", pos))}");
+            }
+        }
+
+        private void Snap(List<string> t, StringBuilder sb)
+        {
+            int len = 0x400;
+            var words = t.Skip(1).ToList();
+            if (words.Count > 1 && words[^1].StartsWith("0x")) { len = (int)Num(words[^1]); words.RemoveAt(words.Count - 1); }
+            var q = string.Join(" ", words);
+            ulong a = FindPlayer(q, sb);
+            if (a == 0) return;
+            var data = MemoryScanner.ReadBytes(a, len);
+            ulong c = PlayerReader.Ptr(a + Layout.ContractPtr);
+            var cdata = c != 0 ? MemoryScanner.ReadBytes(c, 0xC8) : null;
+            _snaps[PlayerReader.Normalize(q)] = (a, data, c, cdata);
+            sb.AppendLine($"Запомнил 0x{a:X} ({len} байт) и контракт 0x{c:X}. Продвиньте игру (день/матч) и выполните diff {q}");
+        }
+
+        private void Diff(string q, StringBuilder sb)
+        {
+            if (!_snaps.TryGetValue(PlayerReader.Normalize(q), out var s)) { sb.AppendLine("Сначала snap " + q); return; }
+            void Cmp(string title, ulong addr, byte[] before)
+            {
+                if (before == null) return;
+                var now = MemoryScanner.ReadBytes(addr, before.Length);
+                if (now == null) { sb.AppendLine(title + ": не читается"); return; }
+                int n = 0;
+                for (int i = 0; i < before.Length; i++)
+                {
+                    if (before[i] == now[i]) continue;
+                    n++;
+                    int al = i & ~1;
+                    string w = al + 2 <= before.Length
+                        ? $"  u16@+{al:X}: {BitConverter.ToUInt16(before, al)} → {BitConverter.ToUInt16(now, al)}" : "";
+                    int a4 = i & ~3;
+                    string d = a4 + 4 <= before.Length
+                        ? $"  u32@+{a4:X}: {BitConverter.ToUInt32(before, a4)} → {BitConverter.ToUInt32(now, a4)}" : "";
+                    sb.AppendLine($"  {title} +{i:X3}: {before[i],3} → {now[i],3}{w}{d}");
+                }
+                sb.AppendLine($"{title}: изменилось байт {n}");
+            }
+            Cmp("игрок", s.addr, s.data);
+            Cmp("контракт", s.contract, s.cdata);
+        }
+
+        private void ScanFields(List<string> t, StringBuilder sb)
+        {
+            var cls = t[1];
+            int len = (int)Num(t[2]);
+            int size = Int(t, 3, 2);
+            int n = Int(t, 4, 3000);
+            var inst = Instances(cls, n);
+            if (inst.Count == 0) { sb.AppendLine("Нет объектов " + cls); return; }
+            var rows = new List<byte[]>();
+            foreach (var a in inst) { var d = MemoryScanner.ReadBytes(a, len); if (d != null) rows.Add(d); }
+            sb.AppendLine($"{cls}: объектов {rows.Count}, поле по {size} байт. смещение: мин / макс / среднее / различных / доля нулей");
+            for (int off = 0; off + size <= len; off += size)
+            {
+                var vals = rows.Select(r => size == 1 ? r[off] : size == 2 ? BitConverter.ToUInt16(r, off) : (long)BitConverter.ToUInt32(r, off)).ToList();
+                long min = vals.Min(), max = vals.Max();
+                double avg = vals.Average();
+                int distinct = vals.Distinct().Count();
+                double zeros = vals.Count(v => v == 0) / (double)vals.Count;
+                if (distinct <= 1) continue;
+                sb.AppendLine($"  +{off:X3}: {min} / {max} / {avg:0.#} / {distinct} / {zeros:P0}");
+            }
         }
 
         private void Field(List<string> t, StringBuilder sb)
