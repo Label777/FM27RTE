@@ -62,8 +62,39 @@ public partial class MainWindow
 
     private static readonly string[] ScoutGroups = { "Основное", "Техника", "Психология", "Физика", "Вратарские", "Скрытые" };
 
+    /// <summary>Диагностика кликов: что под мышью и кто её захватил (пишется в research/app_ui.log в папке плагина).</summary>
+    private void UiLog(string line)
+    {
+        try
+        {
+            if (Game == null) return;
+            var dir = System.IO.Path.Combine(Game, "BepInEx", "plugins", "FM27RTE", "research");
+            if (!System.IO.Directory.Exists(dir)) return;
+            System.IO.File.AppendAllText(System.IO.Path.Combine(dir, "app_ui.log"), $"{DateTime.Now:HH:mm:ss.fff} {line}{Environment.NewLine}");
+        }
+        catch { }
+    }
+
+    private static string Describe(object? o)
+    {
+        if (o is not DependencyObject d) return o?.GetType().Name ?? "null";
+        var sb = new System.Text.StringBuilder();
+        for (int i = 0; d != null && i < 8; i++)
+        {
+            var name = (d as FrameworkElement)?.Name;
+            sb.Append(d.GetType().Name).Append(string.IsNullOrEmpty(name) ? "" : "#" + name).Append(" < ");
+            d = VisualTreeHelper.GetParent(d) ?? LogicalTreeHelper.GetParent(d);
+        }
+        return sb.ToString();
+    }
+
     private void InitScout()
     {
+        PreviewMouseLeftButtonDown += (_, e) =>
+            UiLog($"down {e.GetPosition(this)} src={Describe(e.OriginalSource)} capture={Describe(Mouse.Captured)} focus={Describe(Keyboard.FocusedElement)} active={IsActive}");
+        PreviewMouseLeftButtonUp += (_, e) => UiLog($"up   src={Describe(e.OriginalSource)} capture={Describe(Mouse.Captured)}");
+        ScoutLoadBtn.PreviewMouseLeftButtonDown += (_, e) => UiLog($"loadbtn down enabled={ScoutLoadBtn.IsEnabled} hit={ScoutLoadBtn.IsHitTestVisible} vis={ScoutLoadBtn.IsVisible}");
+        ScoutLoadBtn.Click += (_, _) => UiLog("loadbtn CLICK");
         _scoutFilterTimer.Tick += (_, _) => { _scoutFilterTimer.Stop(); ApplyScoutFilter(); };
         foreach (var role in RoleBits.Keys)
         {
@@ -135,6 +166,7 @@ public partial class MainWindow
 
     private async Task LoadScoutAsync()
     {
+        UiLog($"LoadScoutAsync loading={_scoutLoading} status={(_status != null)}");
         if (_scoutLoading) return;
         Updater.Log($"Скаут: загрузка базы (плагин {(_status != null ? "на связи" : "не ответил на последнюю проверку")})");
         // Не ждём фоновую проверку связи: она идёт раз в 2 с и сразу после запуска может ещё не ответить.
