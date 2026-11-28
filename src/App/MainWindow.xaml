@@ -114,17 +114,18 @@
                                 <TextBox x:Name="ScoutPaMin" Width="54" TextChanged="ScoutFilter_Changed"/>
                             </StackPanel>
                         </WrapPanel>
-                        <DockPanel Margin="0,4,0,0">
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <!-- WrapPanel: в узком окне флажки переносятся на новую строку, а не наезжают на чипы -->
+                        <WrapPanel Margin="0,4,0,0">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,24,4">
+                                <TextBlock Text="Позиции" Foreground="{StaticResource Muted}" Width="66" VerticalAlignment="Center"/>
+                                <StackPanel x:Name="ScoutRoles" Orientation="Horizontal"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,4">
                                 <CheckBox x:Name="ScoutMyClub" Content="Только мой клуб" Margin="0,0,16,0" Click="ScoutFilter_Changed"/>
                                 <CheckBox x:Name="ScoutWomen" Content="Женские команды" Margin="0,0,12,0" Click="ScoutFilter_Changed"/>
                                 <Button Style="{StaticResource GhostBtn}" Content="Сбросить" Margin="0" Padding="10,5" Click="ScoutReset_Click"/>
                             </StackPanel>
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="Позиции" Foreground="{StaticResource Muted}" Width="66" VerticalAlignment="Center"/>
-                                <StackPanel x:Name="ScoutRoles" Orientation="Horizontal"/>
-                            </StackPanel>
-                        </DockPanel>
+                        </WrapPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                             <TextBlock Text="Столбцы" Foreground="{StaticResource Muted}" Width="66" VerticalAlignment="Center"/>
                             <StackPanel x:Name="ScoutColGroups" Orientation="Horizontal"/>

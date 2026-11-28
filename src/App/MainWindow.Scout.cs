@@ -136,7 +136,10 @@ public partial class MainWindow
     private async Task LoadScoutAsync()
     {
         if (_scoutLoading) return;
-        if (Game == null || RteClient.ReadConnection(Game) is not { } conn || _status == null)
+        Updater.Log($"Скаут: загрузка базы (плагин {(_status != null ? "на связи" : "не ответил на последнюю проверку")})");
+        // Не ждём фоновую проверку связи: она идёт раз в 2 с и сразу после запуска может ещё не ответить.
+        // Сам запрос базы скажет, если игры нет.
+        if (Game == null || RteClient.ReadConnection(Game) is not { } conn)
         {
             ScoutSummary.Text = "Нет связи с игрой. Запустите FM27, загрузите сейв и подождите, пока внизу загорится «Плагин: на связи».";
             ScoutEmpty.Visibility = Visibility.Visible;
@@ -172,7 +175,10 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
-            ScoutSummary.Text = "Не удалось прочитать базу: " + ex.Message;
+            Updater.Log("Скаут: ошибка загрузки — " + ex.Message);
+            ScoutSummary.Text = ex is HttpRequestException or TaskCanceledException
+                ? "Игра не отвечает. Убедитесь, что FM27 запущена и сейв загружен, и нажмите ещё раз."
+                : "Не удалось прочитать базу: " + ex.Message;
         }
         finally
         {
