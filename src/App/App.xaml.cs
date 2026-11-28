@@ -4,6 +4,24 @@ namespace FM27RTE.App;
 
 public partial class App : Application
 {
+    /// <summary>Показывает настоящую причину (самое внутреннее исключение) и пишет crash.log рядом с программой.</summary>
+    internal static void ShowCrash(Exception ex)
+    {
+        var inner = ex;
+        while (inner.InnerException != null) inner = inner.InnerException;
+        try
+        {
+            System.IO.File.AppendAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "crash.log"),
+                $"===== {DateTime.Now:yyyy-MM-dd HH:mm:ss}{Environment.NewLine}{ex}{Environment.NewLine}");
+        }
+        catch { }
+        var hint = inner is MissingMethodException or MissingFieldException or TypeLoadException or System.IO.FileLoadException
+            ? Environment.NewLine + Environment.NewLine + "Похоже, файлы программы обновились не полностью. Скачайте последнюю версию с GitHub (Releases) и распакуйте в новую папку."
+            : "";
+        MessageBox.Show($"Ошибка: {inner.GetType().Name}: {inner.Message}{hint}{Environment.NewLine}{Environment.NewLine}Подробности — crash.log в папке программы.",
+            "FM27 RTE", MessageBoxButton.OK, MessageBoxImage.Error);
+    }
+
     private static System.Threading.Mutex? _single;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -26,9 +44,10 @@ public partial class App : Application
         }
         DispatcherUnhandledException += (_, ex) =>
         {
-            MessageBox.Show("Ошибка: " + ex.Exception.Message, "FM27 RTE", MessageBoxButton.OK, MessageBoxImage.Error);
+            ShowCrash(ex.Exception);
             ex.Handled = true;
         };
+        AppDomain.CurrentDomain.UnhandledException += (_, ex) => { if (ex.ExceptionObject is Exception e2) ShowCrash(e2); };
         base.OnStartup(e);
     }
 }
