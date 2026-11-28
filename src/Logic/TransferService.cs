@@ -233,14 +233,15 @@ namespace FM27RTE.Plugin
         /// Сделать свободным агентом: убрать из состава, обнулить команду (+0x130/+0x138) и контракт (+0x330) — так устроены
         /// свободные агенты в памяти игры. Объект контракта не удаляется: его адрес нужен для отката.
         /// </summary>
-        public (ulong from, ulong contract) Release(ulong p)
+        public (ulong from, ulong contract, bool team2) Release(ulong p)
         {
             lock (_lock)
             {
                 if (!_reader.IsPlayer(p)) throw new ArgumentException("Это не игрок (или объект в памяти сменился — повторите поиск).");
                 ulong from = Ptr(p + PlayerTeam);
                 if (from == 0) throw new ArgumentException("Игрок уже свободный агент.");
-                if (!IsTeam(from) || Ptr(p + PlayerTeam2) != from)
+                ulong team2 = Ptr(p + PlayerTeam2);
+                if (!IsTeam(from) || (team2 != from && team2 != 0))
                     throw new ArgumentException("Игрок в аренде или заявлен за другую команду клуба — пропущен.");
                 ulong contract = Ptr(p + Layout.ContractPtr);
                 if (contract == 0 || Ptr(contract + ContractTeam) != from)
@@ -256,12 +257,12 @@ namespace FM27RTE.Plugin
 
                 if (Ptr(p + PlayerTeam) != 0 || (Squad(from)?.list.Contains(p) ?? true))
                     throw new InvalidOperationException("Проверка после операции не прошла — отмените её в журнале.");
-                return (from, contract);
+                return (from, contract, team2 != 0);
             }
         }
 
         /// <summary>Откат «свободного агента»: вернуть контракт, команду и место в составе.</summary>
-        public void Restore(ulong p, ulong team, ulong contract)
+        public void Restore(ulong p, ulong team, ulong contract, bool team2)
         {
             lock (_lock)
             {
@@ -281,7 +282,7 @@ namespace FM27RTE.Plugin
                 }
                 W64(p + Layout.ContractPtr, contract);
                 W64(p + PlayerTeam, team);
-                W64(p + PlayerTeam2, team);
+                if (team2) W64(p + PlayerTeam2, team);
             }
         }
 
@@ -295,7 +296,9 @@ namespace FM27RTE.Plugin
                 ulong from = Ptr(p + PlayerTeam);
                 if (from == 0 || !IsTeam(from)) throw new ArgumentException("У игрока нет клуба (свободный агент) — такие переводы пока не поддерживаются.");
                 if (from == to) throw new ArgumentException("Игрок уже в этой команде.");
-                if (Ptr(p + PlayerTeam2) != from) throw new ArgumentException("Игрок в аренде или заявлен за другую команду клуба — такие переводы пока не поддерживаются.");
+                // +0x138 у части игроков основы пустое (Беллингем, Мбаппе…) — это обычное состояние; другое значение — аренда/особый случай
+                ulong team2 = Ptr(p + PlayerTeam2);
+                if (team2 != from && team2 != 0) throw new ArgumentException("Игрок в аренде или заявлен за другую команду клуба — такие переводы пока не поддерживаются.");
                 ulong contract = Ptr(p + Layout.ContractPtr);
                 if (contract == 0 || Ptr(contract + ContractTeam) != from || Ptr(contract + ContractTeam2) != from)
                     throw new ArgumentException("Контракт игрока не совпадает с его командой (аренда/особый случай) — перевод не выполнен.");
@@ -345,7 +348,7 @@ namespace FM27RTE.Plugin
 
                 // 3) ссылки игрока и контракта
                 W64(p + PlayerTeam, to);
-                W64(p + PlayerTeam2, to);
+                if (team2 != 0) W64(p + PlayerTeam2, to);
                 W64(contract + ContractTeam, to);
                 W64(contract + ContractTeam2, to);
 

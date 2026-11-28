@@ -319,7 +319,7 @@ namespace FM27RTE.Plugin
                 if (Transfers == null) throw new InvalidOperationException("Операция недоступна");
                 if (!ulong.TryParse(playerId ?? "", NumberStyles.HexNumber, null, out var p) || !_reader.IsPlayer(p))
                     throw new ArgumentException("Игрок не найден в памяти — повторите поиск.");
-                var (from, contract) = Transfers.Release(p);
+                var (from, contract, team2) = Transfers.Release(p);
                 var rec = new EditRecordDto
                 {
                     Seq = (_journal.Count == 0 ? 0 : _journal.Max(x => x.Seq)) + 1,
@@ -332,7 +332,7 @@ namespace FM27RTE.Plugin
                     NewValue = "свободный агент",
                     Address = $"{contract:X}",
                     OldBytes = $"{from:X}",
-                    NewBytes = "0"
+                    NewBytes = team2 ? "1" : "0"   // было ли заполнено второе поле команды (+0x138)
                 };
                 _journal.Add(rec);
                 Save();
@@ -352,7 +352,7 @@ namespace FM27RTE.Plugin
 
                 if (rec.Field == "release")
                 {
-                    Transfers.Restore(p, ulong.Parse(rec.OldBytes, NumberStyles.HexNumber), ulong.Parse(rec.Address, NumberStyles.HexNumber));
+                    Transfers.Restore(p, ulong.Parse(rec.OldBytes, NumberStyles.HexNumber), ulong.Parse(rec.Address, NumberStyles.HexNumber), rec.NewBytes == "1");
                     rec.Undone = true;
                     Save();
                     return rec;
