@@ -162,3 +162,11 @@ GK, SW, DL, DC, DR, DM, ML, MC, MR, AML, AMC, AMR, ST, WBL, WBR.
 - FULL_CONTRACT: +0x08 → человек+0x288, +0x10 и +0x18 — TEAM
 - Прочие ссылки на игрока (refs): история матчей (SCORELINE), 2 глобальных индекса всех игроков (~31 800), массивы 53–97 элементов в матчевых данных, вектор 26 игроков в чужом ACTUAL_PLAYER+0xB0
 - Пользователь: db::HUMAN_NON_PLAYER → встроенный NON_PLAYING_DATA → контракт → TEAM
+
+## Интерфейс (дизайн-система «Табло»)
+- Токены в src/App/App.xaml: фон #0E1116, панели #151A21/#1B212A, линии #252C36/#343D4A, текст #E8ECF1/#8B95A5/#5C6675, янтарь #F5B83D (главные действия), голубой #5CC8FF (выделение, фокус), шкала атрибутов: ≤5 #E5484D, ≤9 #E0A93B, ≤14 текст, ≤17 #46C38B, 18+ #5CC8FF.
+- Шрифты: Segoe UI Variable (Text/Display), иконки Segoe Fluent Icons, числа — табличные цифры.
+- Цвет текста наследуется от окна/кнопки (неявный стиль TextBlock цвет не задаёт — иначе текст на янтарных кнопках становится светлым).
+- «Скаут»: GET /api/scout — все игроки одним запросом (~50 тыс., 3–5 с), сортировка через CustomSort без отражения, фильтр с задержкой 220 мс.
+- Иконка: src/App/Assets/icon.svg (большие размеры) и icon-small.svg (16–32 px), собраны в app.ico.
+- Концепты: Canva DAHcOxc2ivg, Magic Patterns https://www.magicpatterns.com/os/mM5ANM8nigJEysvT8YDvko
