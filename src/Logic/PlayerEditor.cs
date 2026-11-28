@@ -112,9 +112,15 @@ namespace FM27RTE.Plugin
 
             switch (field)
             {
-                case "rep_current": return U16Field(PlayerReader.Small(p, Layout.RepCurrent, st), "Репутация текущая", 0, 10000);
-                case "rep_home": return U16Field(PlayerReader.Small(p, Layout.RepHome, st), "Репутация домашняя", 0, 10000);
-                case "rep_world": return U16Field(PlayerReader.Small(p, Layout.RepWorld, st), "Репутация мировая", 0, 10000);
+                case "rep_current": return U16Field(PlayerReader.RepAddr(p, 0, st), "Репутация текущая", 0, 10000);
+                case "rep_home": return U16Field(PlayerReader.RepAddr(p, 1, st), "Репутация домашняя", 0, 10000);
+                case "rep_world": return U16Field(PlayerReader.RepAddr(p, 2, st), "Репутация мировая", 0, 10000);
+                case "staff_ca":
+                    if (!st) throw new ArgumentException("Только для персонала");
+                    return U16Field(p + Layout.StaffCurrentAbility, "Способности персонала (CA)", 1, 200);
+                case "staff_pa":
+                    if (!st) throw new ArgumentException("Только для персонала");
+                    return U16Field(p + Layout.StaffPotentialAbility, "Потенциал персонала (PA)", 1, 200);
             }
 
             if (field.StartsWith("attr:"))

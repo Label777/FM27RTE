@@ -441,6 +441,8 @@ public partial class MainWindow : Window
 
         if (p.IsStaff)
         {
+            Row("Способности персонала (CA)", FieldBox("staff_ca", p.Ca.ToString(), 70));
+            Row("Потенциал персонала (PA)", FieldBox("staff_pa", p.Pa.ToString(), 70));
             if (!string.IsNullOrEmpty(p.ContractEnd))
             {
                 Row("Зарплата в неделю", FieldBox("wage", p.WageWeekly.ToString(), 110));

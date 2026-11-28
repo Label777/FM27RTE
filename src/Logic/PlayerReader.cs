@@ -15,8 +15,6 @@ namespace FM27RTE.Plugin
     internal static class Layout
     {
         public const string PlayerClass = "db::ACTUAL_PLAYER";
-        /// <summary>Персонал (тренеры, скауты, врачи…) и играющие тренеры — у них есть и PLAYING_DATA, и NON_PLAYING_DATA.</summary>
-        public const string StaffClass = "db::ACTUAL_PLAYER_AND_NON_PLAYER";
         public const string PlayingDataClass = "db::PLAYING_DATA";
 
         // db::ACTUAL_PLAYER
@@ -37,18 +35,23 @@ namespace FM27RTE.Plugin
         public const int BirthDate = 0x310;        // date (u16 день года с 1, u16 год)
         public const int ContractPtr = 0x330;      // → db::FULL_CONTRACT
 
-        // db::ACTUAL_PLAYER_AND_NON_PLAYER (персонал). Блок 0x258–0x26A сдвинут на +4,
-        // а хвост объекта после встроенного NON_PLAYING_DATA — на +0xF8 относительно игрока.
-        public const int StaffSmallShift = 4;
-        public const int StaffNonPlayingData = 0x288;   // встроенный db::NON_PLAYING_DATA (vtable)
-        public const int StaffAttributesStart = 0x290;  // байты 1–20 атрибутов персонала
+        // Персонал. У любого сотрудника (db::ACTUAL_NON_PLAYER и играющие тренеры db::ACTUAL_PLAYER_AND_NON_PLAYER)
+        // есть встроенный db::NON_PLAYING_DATA; все поля сотрудника — по смещениям от него.
+        // Идентификатор сотрудника в API — адрес этого блока (его первое qword — vtable NON_PLAYING_DATA).
+        public const string NonPlayingDataClass = "db::NON_PLAYING_DATA";
+        public const int StaffAttributesStart = 0x08;  // байты 1–20 атрибутов персонала
         public const int StaffAttributeCount = 26;
-        public const int StaffFullNamePtr = 0x3C0;
-        public const int StaffFirstNameEntry = 0x3D0;
-        public const int StaffLastNameEntry = 0x3D8;
-        public const int StaffBirthDate = 0x408;
-        public const int StaffContractPtr = 0x428;      // → db::FULL_CONTRACT
-        public const int StaffClubPtr = 0x488;          // → db::CLUB напрямую
+        public const int StaffRepCurrent = 0xCC;       // u16 0–10000
+        public const int StaffRepHome = 0xCE;
+        public const int StaffRepWorld = 0xD0;
+        public const int StaffCurrentAbility = 0xD2;   // u16 1–200 (у Хедиры 124)
+        public const int StaffPotentialAbility = 0xD4; // u16 (у Хедиры 137)
+        public const int StaffFullNamePtr = 0x138;
+        public const int StaffFirstNameEntry = 0x148;
+        public const int StaffLastNameEntry = 0x150;
+        public const int StaffBirthDate = 0x180;       // date (Хедира 4.4.1987 — сверено)
+        public const int StaffContractPtr = 0x1A0;     // → db::FULL_CONTRACT
+        public const int StaffClubPtr = 0x200;         // → db::CLUB (проверено на играющем тренере)
 
         // db::PLAYING_DATA (от его начала)
         public const int Positions = 0x08;         // 15 байт 1–20, порядок — AttributeMap.PositionNames
@@ -212,14 +215,14 @@ namespace FM27RTE.Plugin
             return new DateTime(year, 1, 1).AddDays(day - 1).ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
         }
 
-        /// <summary>0 — не человек, 1 — игрок, 2 — персонал.</summary>
+        /// <summary>0 — не человек, 1 — игрок (адрес ACTUAL_PLAYER), 2 — персонал (адрес блока NON_PLAYING_DATA).</summary>
         internal int KindOf(ulong addr)
         {
             if (!MemoryScanner.ReadQword(addr, out var vt)) return 0;
             int c = _mem.FindVtable(vt);
             if (c < 0) return 0;
             if (c == _mem.ClassIndexOf(Layout.PlayerClass)) return 1;
-            if (c == _mem.ClassIndexOf(Layout.StaffClass)) return 2;
+            if (c == _mem.ClassIndexOf(Layout.NonPlayingDataClass)) return 2;
             return 0;
         }
 
@@ -232,7 +235,7 @@ namespace FM27RTE.Plugin
 
         internal static string DisplayName(ulong p, bool staff)
         {
-            var common = Str(Ptr(p + Layout.CommonNamePtr));
+            var common = staff ? "" : Str(Ptr(p + Layout.CommonNamePtr));
             var first = FirstName(p, staff);
             var last = LastName(p, staff);
             var full = (first + " " + last).Trim();
@@ -243,17 +246,18 @@ namespace FM27RTE.Plugin
 
         internal static ulong ContractOf(ulong p, bool staff) => Ptr(p + (ulong)(staff ? Layout.StaffContractPtr : Layout.ContractPtr));
 
-        /// <summary>Смещение поля из блока 0x258–0x26A с учётом сдвига у персонала.</summary>
-        internal static ulong Small(ulong p, int off, bool staff) => p + (ulong)(off + (staff ? Layout.StaffSmallShift : 0));
+        internal static ulong RepAddr(ulong p, int which, bool staff) => p + (ulong)(staff
+            ? (which == 0 ? Layout.StaffRepCurrent : which == 1 ? Layout.StaffRepHome : Layout.StaffRepWorld)
+            : (which == 0 ? Layout.RepCurrent : which == 1 ? Layout.RepHome : Layout.RepWorld));
 
         private static string ClubName(ulong p, bool staff)
         {
-            ulong club = 0;
+            ulong club;
             if (staff) club = Ptr(p + Layout.StaffClubPtr);
-            if (club == 0)
+            else
             {
                 ulong team = Ptr(p + Layout.TeamPtr);
-                if (team != 0) club = Ptr(team + Layout.TeamClubPtr);
+                club = team != 0 ? Ptr(team + Layout.TeamClubPtr) : 0;
             }
             return club == 0 ? "" : Str(Ptr(club + Layout.ClubNamePtr));
         }
@@ -277,7 +281,7 @@ namespace FM27RTE.Plugin
                 if (_index != null && !rebuild && DateTime.Now - _indexedAt < TimeSpan.FromMinutes(30)) return;
                 _mem.EnsureRtti();
                 int idx = _mem.ClassIndexOf(Layout.PlayerClass);
-                int sidx = _mem.ClassIndexOf(Layout.StaffClass);
+                int sidx = _mem.ClassIndexOf(Layout.NonPlayingDataClass);
                 if (idx < 0) throw new InvalidOperationException("Класс " + Layout.PlayerClass + " не найден в движке.");
                 var sw = Stopwatch.StartNew();
                 var addrs = new List<(ulong a, bool staff)>();
@@ -360,8 +364,8 @@ namespace FM27RTE.Plugin
                     Name = h.name,
                     Club = ClubName(h.addr, st),
                     BirthDate = Date(h.addr + (ulong)(st ? Layout.StaffBirthDate : Layout.BirthDate)),
-                    Ca = st ? 0 : U16(h.addr + Layout.CurrentAbility),
-                    Pa = st ? 0 : (short)U16(h.addr + Layout.PotentialAbility),
+                    Ca = U16(h.addr + (ulong)(st ? Layout.StaffCurrentAbility : Layout.CurrentAbility)),
+                    Pa = (short)U16(h.addr + (ulong)(st ? Layout.StaffPotentialAbility : Layout.PotentialAbility)),
                     IsStaff = st,
                     Kind = st ? "Персонал" : "Игрок"
                 });
@@ -384,17 +388,17 @@ namespace FM27RTE.Plugin
                 Uid = st ? 0 : U32(p + Layout.Uid),
                 FirstName = FirstName(p, st),
                 LastName = LastName(p, st),
-                CommonName = Str(Ptr(p + Layout.CommonNamePtr)),
+                CommonName = st ? "" : Str(Ptr(p + Layout.CommonNamePtr)),
                 FullName = Str(Ptr(p + (ulong)(st ? Layout.StaffFullNamePtr : Layout.FullNamePtr))),
                 Club = ClubName(p, st),
                 BirthDate = Date(p + (ulong)(st ? Layout.StaffBirthDate : Layout.BirthDate)),
-                Ca = U16(Small(p, Layout.CurrentAbility, st)),
-                Pa = (short)U16(Small(p, Layout.PotentialAbility, st)),
-                Condition = U16(Small(p, Layout.Condition, st)),
-                Sharpness = U16(Small(p, Layout.Sharpness, st)),
-                RepCurrent = U16(Small(p, Layout.RepCurrent, st)),
-                RepHome = U16(Small(p, Layout.RepHome, st)),
-                RepWorld = U16(Small(p, Layout.RepWorld, st))
+                Ca = U16(p + (ulong)(st ? Layout.StaffCurrentAbility : Layout.CurrentAbility)),
+                Pa = (short)U16(p + (ulong)(st ? Layout.StaffPotentialAbility : Layout.PotentialAbility)),
+                Condition = st ? 0 : U16(p + Layout.Condition),
+                Sharpness = st ? 0 : U16(p + Layout.Sharpness),
+                RepCurrent = U16(RepAddr(p, 0, st)),
+                RepHome = U16(RepAddr(p, 1, st)),
+                RepWorld = U16(RepAddr(p, 2, st))
             };
 
             if (st)

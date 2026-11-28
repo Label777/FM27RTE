@@ -391,7 +391,7 @@ namespace FM27RTE.Plugin
                 ulong a = ulong.Parse(p.Id, NumberStyles.HexNumber);
                 var attrs = MemoryScanner.ReadBytes(a + Layout.StaffAttributesStart, 0x34);
                 var d = Players.Get(p.Id);
-                sb.AppendLine($"  0x{p.Id}  {p.Name} | {p.Club} | род. {p.BirthDate} | реп {d?.RepCurrent}/{d?.RepHome}/{d?.RepWorld} | з/п {d?.WageWeekly} до {d?.ContractEnd}");
+                sb.AppendLine($"  0x{p.Id}  {p.Name} | {p.Club} | род. {p.BirthDate} | CA {p.Ca} PA {p.Pa} | реп {d?.RepCurrent}/{d?.RepHome}/{d?.RepWorld} | з/п {d?.WageWeekly} до {d?.ContractEnd}");
                 sb.AppendLine("    атрибуты: " + (attrs == null ? "?" : string.Join(" ", attrs.Take(Layout.StaffAttributeCount))));
                 sb.AppendLine("    дальше:   " + (attrs == null ? "?" : string.Join(" ", attrs.Skip(Layout.StaffAttributeCount))));
             }
