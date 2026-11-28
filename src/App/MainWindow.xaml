@@ -21,7 +21,9 @@
         <Border DockPanel.Dock="Left" Width="220" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0" Padding="12">
             <StackPanel>
                 <TextBlock Text="FM27 RTE" FontSize="20" FontWeight="Bold" Margin="6,4,0,2"/>
-                <TextBlock x:Name="VersionText" Style="{StaticResource Hint}" Margin="6,0,0,16"/>
+                <TextBlock x:Name="VersionText" Style="{StaticResource Hint}" Margin="6,0,0,8"/>
+                <Button x:Name="UpdateBanner" Content="⬆  Обновить" Style="{StaticResource PrimaryBtn}" Margin="0,0,0,12"
+                        Visibility="Collapsed" Click="UpdateNow_Click"/>
                 <Button x:Name="NavGame" Content="🎮  Игра" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="PageGame"/>
                 <Button x:Name="NavInstall" Content="🧩  Установка" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="PageInstall"/>
                 <Button x:Name="NavResearch" Content="🔬  Исследование" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="PageResearch"/>

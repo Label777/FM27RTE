@@ -15,6 +15,21 @@ public static class Updater
 {
     public static string AppDir => AppContext.BaseDirectory.TrimEnd('\\', '/');
 
+    public static string LogPath => Path.Combine(AppDir, "update.log");
+
+    /// <summary>Пишет строку в update.log рядом с программой (туда же пишет и скрипт замены).</summary>
+    public static void Log(string message)
+    {
+        try
+        {
+            var line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} [{UpdateChecker.Current.ToString(3)}] {message}{Environment.NewLine}";
+            var fi = new FileInfo(LogPath);
+            if (fi.Exists && fi.Length > 512 * 1024) fi.Delete(); // не даём логу разрастись
+            File.AppendAllText(LogPath, line, new UTF8Encoding(true));
+        }
+        catch { /* нет прав на запись — не страшно */ }
+    }
+
     public static bool CanWriteAppDir()
     {
         try

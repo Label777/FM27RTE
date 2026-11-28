@@ -18,6 +18,7 @@ public partial class MainWindow : Window
     private readonly RteClient _client = new();
     private readonly Installer _installer = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(2) };
+    private readonly DispatcherTimer _updateTimer = new() { Interval = TimeSpan.FromMinutes(15) };
     private StatusDto? _status;
     private UpdateInfo? _update;
     private bool _busy;
@@ -50,7 +51,10 @@ public partial class MainWindow : Window
         _timer.Tick += async (_, _) => await RefreshStatusAsync();
         _timer.Start();
         _ = RefreshStatusAsync();
-        if (_settings.AutoUpdate) _ = CheckAndUpdateAsync(manual: false);
+        if (_settings.AutoUpdate) _ = CheckAndUpdateAsync(manual: false, autoInstall: true);
+        // Пока программа открыта, раз в 15 минут проверяем, не вышла ли новая версия, и показываем кнопку.
+        _updateTimer.Tick += async (_, _) => await CheckAndUpdateAsync(manual: false);
+        _updateTimer.Start();
     }
 
     private string? Game => _settings.GamePath;
@@ -404,6 +408,7 @@ public partial class MainWindow : Window
             CopyShared(Path.Combine(Game, "BepInEx", "LogOutput.log"), Path.Combine(tmp, "LogOutput.log"));
             CopyShared(Path.Combine(Game, "BepInEx", "ErrorLog.log"), Path.Combine(tmp, "ErrorLog.log"));
             CopyShared(Path.Combine(Game, "doorstop_config.ini"), Path.Combine(tmp, "doorstop_config.ini"));
+            CopyShared(Updater.LogPath, Path.Combine(tmp, "update.log"));
             File.WriteAllText(Path.Combine(tmp, "diagnostics.txt"), BuildDiagnostics());
             ZipFile.CreateFromDirectory(tmp, zip);
             ResearchInfo.Text = "Архив сохранён на рабочий стол: " + Path.GetFileName(zip) + ". Пришлите его в чат.";
@@ -435,6 +440,9 @@ public partial class MainWindow : Window
         var sb = new StringBuilder();
         sb.AppendLine($"FM27 RTE {UpdateChecker.Current.ToString(3)}, {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
         sb.AppendLine($"Windows: {Environment.OSVersion}");
+        sb.AppendLine($"Папка программы: {Updater.AppDir} (запись: {YesNo(Updater.CanWriteAppDir())})");
+        sb.AppendLine($"Автообновление: {YesNo(_settings.AutoUpdate)}, на GitHub: {_update?.Latest.ToString(3) ?? "не проверялось"}");
+        sb.AppendLine($"Плагин рядом с программой: {Updater.DllVersion(Updater.BundledPluginPath)?.ToString(3) ?? "нет"}, в игре: {Updater.DllVersion(Installer.PluginDll(g))?.ToString(3) ?? "нет"}");
         sb.AppendLine($"Папка игры: {g}");
         sb.AppendLine($"Проверка папки: {GameLocator.Validate(g).Message}");
         sb.AppendLine($"Игра запущена: {YesNo(running)}");
@@ -480,26 +488,34 @@ public partial class MainWindow : Window
         _settings.Save();
     }
 
-    private async Task CheckAndUpdateAsync(bool manual)
+    /// <param name="manual">Нажата кнопка «Проверить обновления» — показываем результат.</param>
+    /// <param name="autoInstall">Ставить сразу (при запуске программы). Во время работы только показываем кнопку.</param>
+    private async Task CheckAndUpdateAsync(bool manual, bool autoInstall = false)
     {
         if (_updating) return;
         if (manual) UpdateText.Text = "Проверяю…";
+        var cur = UpdateChecker.Current;
         try
         {
             _update = await UpdateChecker.CheckAsync(_settings.UpdateRepo);
-            var cur = UpdateChecker.Current;
             if (_update == null || _update.Latest <= cur)
             {
+                Updater.Log($"Проверка: новее нет (на GitHub {_update?.Latest.ToString(3) ?? "нет релизов"})");
                 if (manual) UpdateText.Text = $"У вас последняя версия ({cur.ToString(3)}).";
                 UpdateNowBtn.IsEnabled = false;
+                UpdateBanner.Visibility = Visibility.Collapsed;
                 return;
             }
+            Updater.Log($"Проверка: доступна {_update.Latest.ToString(3)}, архив {(_update.ZipUrl != null ? "есть" : "НЕТ")}");
             UpdateNowBtn.IsEnabled = _update.ZipUrl != null;
             UpdateText.Text = $"Доступна версия {_update.Latest.ToString(3)} (у вас {cur.ToString(3)}).";
-            if (!manual && _update.ZipUrl != null) await InstallUpdateAsync(_update);
+            UpdateBanner.Content = $"⬆  Обновить до {_update.Latest.ToString(3)}";
+            UpdateBanner.Visibility = _update.ZipUrl != null ? Visibility.Visible : Visibility.Collapsed;
+            if (autoInstall && _update.ZipUrl != null) await InstallUpdateAsync(_update);
         }
         catch (Exception ex)
         {
+            Updater.Log("Проверка не удалась: " + ex.Message);
             if (manual) UpdateText.Text = "Не удалось проверить обновления: " + ex.Message;
         }
     }
@@ -509,7 +525,9 @@ public partial class MainWindow : Window
         if (_updating) return;
         _updating = true;
         UpdateNowBtn.IsEnabled = false;
-        var log = new Progress<string>(m => { UpdateText.Text = m; VersionText.Text = m; });
+        Updater.Log($"Ставлю обновление {info.Latest.ToString(3)}");
+        UpdateBanner.IsEnabled = false;
+        var log = new Progress<string>(m => { UpdateText.Text = m; VersionText.Text = m; Updater.Log(m); });
         try
         {
             await Updater.PrepareAndLaunchAsync(info, log);
@@ -519,6 +537,8 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             UpdateText.Text = "Не удалось обновиться: " + ex.Message;
+            Updater.Log("ОШИБКА обновления: " + ex);
+            UpdateBanner.IsEnabled = true;
             VersionText.Text = "версия " + UpdateChecker.Current.ToString(3);
             _updating = false;
             UpdateNowBtn.IsEnabled = true;
