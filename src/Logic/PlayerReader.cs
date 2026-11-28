@@ -51,7 +51,8 @@ namespace FM27RTE.Plugin
         public const int StaffLastNameEntry = 0x150;
         public const int StaffBirthDate = 0x180;       // date (Хедира 4.4.1987 — сверено)
         public const int StaffContractPtr = 0x1A0;     // → db::FULL_CONTRACT
-        public const int StaffClubPtr = 0x200;         // → db::CLUB (проверено на играющем тренере)
+        public const int StaffTeamPtr = 0x58;          // → db::TEAM текущего места работы (Кабанийяс: Реал)
+        public const int StaffClubPtr = 0x200;         // → db::CLUB (не текущий клуб: у Кабанийяса — Хетафе Б; запасной вариант)
 
         // db::PLAYING_DATA (от его начала)
         public const int Positions = 0x08;         // 15 байт 1–20, порядок — AttributeMap.PositionNames
@@ -253,7 +254,12 @@ namespace FM27RTE.Plugin
         private static string ClubName(ulong p, bool staff)
         {
             ulong club;
-            if (staff) club = Ptr(p + Layout.StaffClubPtr);
+            if (staff)
+            {
+                ulong team = Ptr(p + Layout.StaffTeamPtr);
+                club = team != 0 ? Ptr(team + Layout.TeamClubPtr) : 0;
+                if (club == 0) club = Ptr(p + Layout.StaffClubPtr);
+            }
             else
             {
                 ulong team = Ptr(p + Layout.TeamPtr);
