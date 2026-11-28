@@ -105,8 +105,15 @@ namespace FM27RTE.Plugin
                     Address = p + Layout.StaffAttributesStart + (ulong)a.idx,
                     Size = 1,
                     Name = a.name,
-                    Format = b => b[0].ToString(),
-                    Parse = (s, _) => new[] { (byte)ParseInt(s, 1, 20, a.name) }
+                    Format = b => $"{AttributeMap.Display(b[0])} ({b[0]})",
+                    Parse = (s, old) =>
+                    {
+                        s = (s ?? "").Trim();
+                        if (s.StartsWith("i:")) return new[] { (byte)ParseInt(s.Substring(2), 1, 100, a.name) };
+                        int disp = ParseInt(s, 1, 20, a.name);
+                        if (AttributeMap.Display(old[0]) == disp) return old;
+                        return new[] { (byte)Math.Min(100, disp * 5) };
+                    }
                 };
             }
 

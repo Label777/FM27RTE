@@ -39,7 +39,8 @@ namespace FM27RTE.Plugin
         // есть встроенный db::NON_PLAYING_DATA; все поля сотрудника — по смещениям от него.
         // Идентификатор сотрудника в API — адрес этого блока (его первое qword — vtable NON_PLAYING_DATA).
         public const string NonPlayingDataClass = "db::NON_PLAYING_DATA";
-        public const int StaffAttributesStart = 0x08;  // байты 1–20 атрибутов персонала
+        public const int StaffHiddenStart = 0x08;      // 26 байт 1–20: скрытые/личностные (не трогаем)
+        public const int StaffAttributesStart = 0x22;  // 26 байт 1–100: видимые атрибуты персонала (на экране (v+2)/5)
         public const int StaffAttributeCount = 26;
         public const int StaffRepCurrent = 0xCC;       // u16 0–10000
         public const int StaffRepHome = 0xCE;
@@ -158,7 +159,7 @@ namespace FM27RTE.Plugin
     }
 
     /// <summary>
-    /// Атрибуты персонала: байты 1–20 внутри NON_PLAYING_DATA (Layout.StaffAttributesStart + индекс).
+    /// Атрибуты персонала: байты 1–100 внутри NON_PLAYING_DATA (Layout.StaffAttributesStart + индекс).
     /// </summary>
     internal static class StaffAttributeMap
     {
@@ -412,7 +413,7 @@ namespace FM27RTE.Plugin
                 var sa = MemoryScanner.ReadBytes(p + Layout.StaffAttributesStart, Layout.StaffAttributeCount);
                 if (sa != null)
                     foreach (var (i, key, name, group) in StaffAttributeMap.All)
-                        dto.StaffAttributes.Add(new AttributeDto { Key = key, Name = name, Group = group, Internal = sa[i], Display = sa[i] });
+                        dto.StaffAttributes.Add(new AttributeDto { Key = key, Name = name, Group = group, Internal = sa[i], Display = AttributeMap.Display(sa[i]) });
                 ulong sc = ContractOf(p, true);
                 if (sc != 0)
                 {

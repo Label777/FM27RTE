@@ -391,16 +391,16 @@ namespace FM27RTE.Plugin
             foreach (var p in res.Players)
             {
                 ulong a = ulong.Parse(p.Id, NumberStyles.HexNumber);
-                var attrs = MemoryScanner.ReadBytes(a + Layout.StaffAttributesStart, 0x34);
+                var attrs = MemoryScanner.ReadBytes(a + Layout.StaffHiddenStart, 0x34);
                 var d = Players.Get(p.Id);
                 sb.AppendLine($"  0x{p.Id}  {p.Name} | {p.Club} | род. {p.BirthDate} | CA {p.Ca} PA {p.Pa} | реп {d?.RepCurrent}/{d?.RepHome}/{d?.RepWorld} | з/п {d?.WageWeekly} до {d?.ContractEnd}");
-                sb.AppendLine("    атрибуты: " + (attrs == null ? "?" : string.Join(" ", attrs.Take(Layout.StaffAttributeCount))));
-                sb.AppendLine("    дальше:   " + (attrs == null ? "?" : string.Join(" ", attrs.Skip(Layout.StaffAttributeCount))));
+                sb.AppendLine("    скрытые 1–20: " + (attrs == null ? "?" : string.Join(" ", attrs.Take(Layout.StaffAttributeCount))));
+                sb.AppendLine("    атрибуты 1–100: " + (attrs == null ? "?" : string.Join(" ", attrs.Skip(Layout.StaffAttributeCount))));
             }
         }
 
-        // Сопоставление атрибутов персонала: раунд k выставляет байт i = 20, если бит k индекса i равен 1, иначе 1.
-        // Байт 13 (не 1–20) не трогаем. Оригинал сохраняется в research/staff_backup_<адрес>.bin при первом вызове.
+        // Сопоставление атрибутов персонала: раунд k выставляет байт i = 100, если бит k индекса i равен 1, иначе 5.
+        // Оригинал сохраняется в research/staff_backup_<адрес>.bin при первом вызове.
         private void StaffPattern(List<string> t, StringBuilder sb)
         {
             if (t.Count < 3) { sb.AppendLine("staffpattern АДРЕС РАУНД(0–4)"); return; }
@@ -409,11 +409,11 @@ namespace FM27RTE.Plugin
             if (!Players.IsStaff(a)) { sb.AppendLine("Это не блок персонала (NON_PLAYING_DATA)."); return; }
             var orig = MemoryScanner.ReadBytes(a + Layout.StaffAttributesStart, Layout.StaffAttributeCount);
             if (orig == null) { sb.AppendLine("Не удалось прочитать."); return; }
-            var bak = Path.Combine(_out, $"staff_backup_{a:X}.bin");
+            var bak = Path.Combine(_out, $"staff_backup2_{a:X}.bin");
             if (!File.Exists(bak)) File.WriteAllBytes(bak, orig);
             var data = (byte[])orig.Clone();
             for (int i = 0; i < data.Length; i++)
-                if (i != 13) data[i] = (byte)(((i >> k) & 1) == 1 ? 20 : 1);
+                data[i] = (byte)(((i >> k) & 1) == 1 ? 100 : 5);
             bool ok = MemoryScanner.WriteBytes(a + Layout.StaffAttributesStart, data);
             sb.AppendLine($"Раунд {k}: {(ok ? "записано" : "ОШИБКА записи")}: {string.Join(" ", data)}");
         }
@@ -423,7 +423,7 @@ namespace FM27RTE.Plugin
             if (t.Count < 2) { sb.AppendLine("staffrestore АДРЕС"); return; }
             ulong a = Num(t[1]);
             if (!Players.IsStaff(a)) { sb.AppendLine("Это не блок персонала (NON_PLAYING_DATA)."); return; }
-            var bak = Path.Combine(_out, $"staff_backup_{a:X}.bin");
+            var bak = Path.Combine(_out, $"staff_backup2_{a:X}.bin");
             if (!File.Exists(bak)) { sb.AppendLine("Нет сохранённого оригинала."); return; }
             var data = File.ReadAllBytes(bak);
             bool ok = MemoryScanner.WriteBytes(a + Layout.StaffAttributesStart, data);
