@@ -33,6 +33,15 @@ namespace FM27RTE.Plugin
                         : HttpResponseData.Error("Поиск в памяти уже идёт", 409);
                 }
 
+                case "POST /api/dev/run":
+                {
+                    DevRequestDto req = null;
+                    try { req = System.Text.Json.JsonSerializer.Deserialize<DevRequestDto>(r.Body ?? "", RteProtocol.Json); } catch { }
+                    return _p.Dev.RunInBackground(req?.Commands ?? "")
+                        ? HttpResponseData.Json(_p.BuildStatus(), 202)
+                        : HttpResponseData.Error("Консоль уже выполняет команды", 409);
+                }
+
                 case "GET /api/research":
                     return _p.Scanner.Summary != null
                         ? HttpResponseData.Json(_p.Scanner.Summary)

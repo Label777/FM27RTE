@@ -26,6 +26,7 @@ namespace FM27RTE.Plugin
         internal string ResearchFolder => Path.Combine(PluginFolder, "research");
         internal TypeScanner Scanner { get; private set; }
         internal MemoryScanner Memory { get; private set; }
+        internal DevConsole Dev { get; private set; }
 
         private MiniHttpServer _server;
 
@@ -57,6 +58,7 @@ namespace FM27RTE.Plugin
 
             Scanner = new TypeScanner(Log, ResearchFolder, Keywords.Value, ScanAllAssemblies.Value);
             Memory = new MemoryScanner(Log, ResearchFolder);
+            Dev = new DevConsole(Memory, Log, ResearchFolder);
 
             try
             {
@@ -111,6 +113,8 @@ namespace FM27RTE.Plugin
                 MemoryRunning = Memory.IsRunning,
                 MemoryDone = Memory.Done,
                 MemoryMessage = Memory.Message,
+                DevRunning = Dev.IsRunning,
+                DevMessage = Dev.Message,
                 Message = Scanner.IsRunning
                     ? "Идёт исследование классов игры…"
                     : Scanner.Summary == null

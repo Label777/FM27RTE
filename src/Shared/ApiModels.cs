@@ -39,6 +39,8 @@ namespace FM27RTE.Shared
         public bool MemoryRunning { get; set; }
         public bool MemoryDone { get; set; }
         public string MemoryMessage { get; set; } = "";
+        public bool DevRunning { get; set; }
+        public string DevMessage { get; set; } = "";
         public string Message { get; set; } = "";
     }
 
@@ -99,6 +101,11 @@ namespace FM27RTE.Shared
     {
         public string Values { get; set; } = "";
         public string Name { get; set; } = "";
+    }
+
+    public class DevRequestDto
+    {
+        public string Commands { get; set; } = "";
     }
 
     public class ErrorDto

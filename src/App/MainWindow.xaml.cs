@@ -63,7 +63,7 @@ public partial class MainWindow : Window
     private void Nav_Click(object sender, RoutedEventArgs e)
     {
         var target = (sender as FrameworkElement)?.Tag as string;
-        foreach (var page in new FrameworkElement[] { PageGame, PageInstall, PageResearch, PagePlayers, PageUpdates })
+        foreach (var page in new FrameworkElement[] { PageGame, PageInstall, PageResearch, PagePlayers, PageConsole, PageUpdates })
             page.Visibility = page.Name == target ? Visibility.Visible : Visibility.Collapsed;
         if (target == "PageResearch") _ = LoadResearchAsync(quiet: true);
     }
@@ -277,6 +277,43 @@ public partial class MainWindow : Window
     }
 
     private async void LoadResearch_Click(object sender, RoutedEventArgs e) => await LoadResearchAsync(quiet: false);
+
+    private async void DevRun_Click(object sender, RoutedEventArgs e)
+    {
+        if (Game == null || _status == null || RteClient.ReadConnection(Game) is not { } conn)
+        {
+            DevInfo.Text = "Нет связи с плагином. " + Diagnose(RteClient.IsGameRunning(Game));
+            return;
+        }
+        DevRunBtn.IsEnabled = false;
+        try
+        {
+            string? err;
+            try { err = await _client.RunDevAsync(conn, DevInput.Text); }
+            catch (Exception ex) { err = "плагин не ответил: " + ex.Message; }
+            if (err != null) { DevInfo.Text = err; return; }
+            DevInfo.Text = "Выполняю…";
+            for (int i = 0; i < 900; i++)
+            {
+                await Task.Delay(500);
+                var st = await _client.GetStatusAsync(conn);
+                if (st == null || st.DevRunning) { DevInfo.Text = $"Выполняю… {i / 2} с"; continue; }
+                DevInfo.Text = st.DevMessage;
+                break;
+            }
+            var outFile = Path.Combine(ResearchFolder() ?? "", "dev_out.txt");
+            if (File.Exists(outFile))
+            {
+                using var fs = new FileStream(outFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var rd = new StreamReader(fs);
+                DevOutput.Text = await rd.ReadToEndAsync();
+            }
+        }
+        finally
+        {
+            DevRunBtn.IsEnabled = true;
+        }
+    }
 
     private async void MemSearch_Click(object sender, RoutedEventArgs e)
     {

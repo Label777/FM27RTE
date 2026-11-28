@@ -65,6 +65,17 @@ public class RteClient
         return err?.Error ?? resp.StatusCode.ToString();
     }
 
+    public async Task<string?> RunDevAsync(PluginConnection c, string commands)
+    {
+        var req = Req(HttpMethod.Post, c, "/api/dev/run");
+        var json = System.Text.Json.JsonSerializer.Serialize(new DevRequestDto { Commands = commands }, RteProtocol.Json);
+        req.Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+        using var resp = await _http.SendAsync(req);
+        if (resp.IsSuccessStatusCode) return null;
+        var err = await resp.Content.ReadFromJsonAsync<ErrorDto>(RteProtocol.Json);
+        return err?.Error ?? resp.StatusCode.ToString();
+    }
+
     public async Task<ResearchSummaryDto?> GetResearchAsync(PluginConnection c)
     {
         using var resp = await _http.SendAsync(Req(HttpMethod.Get, c, "/api/research"));

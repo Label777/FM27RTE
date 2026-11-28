@@ -108,7 +108,7 @@ namespace FM27RTE.Plugin
             return ok || read > 0;
         }
 
-        private static byte[] ReadBytes(ulong address, int size)
+        internal static byte[] ReadBytes(ulong address, int size)
         {
             var buf = new byte[size];
             fixed (byte* p = buf)
@@ -116,7 +116,7 @@ namespace FM27RTE.Plugin
             return buf;
         }
 
-        private static bool ReadQword(ulong address, out ulong value)
+        internal static bool ReadQword(ulong address, out ulong value)
         {
             ulong v = 0;
             bool ok = ReadProcessMemory(Self, (IntPtr)(long)address, (IntPtr)(&v), (IntPtr)8, out var r) && (long)r == 8;
@@ -145,22 +145,16 @@ namespace FM27RTE.Plugin
             report.AppendLine("# FM27 RTE — исследование памяти движка (только чтение)");
             report.AppendLine();
 
-            var mod = Process.GetCurrentProcess().Modules.Cast<ProcessModule>()
-                .FirstOrDefault(m => string.Equals(m.ModuleName, EngineModuleName, StringComparison.OrdinalIgnoreCase));
-            if (mod == null) throw new InvalidOperationException("Модуль движка " + EngineModuleName + " не найден в процессе.");
-            _modBase = (ulong)mod.BaseAddress.ToInt64();
-            _modSize = (ulong)mod.ModuleMemorySize;
-            report.AppendLine($"- Модуль: {mod.ModuleName}, base 0x{_modBase:X}, размер 0x{_modSize:X}");
+            Message = "Читаю RTTI движка…";
+            EnsureRtti();
+            report.AppendLine($"- Модуль: {EngineModuleName}, base 0x{_modBase:X}, размер 0x{_modSize:X}");
 
             var values = ParseValues(valuesText);
             report.AppendLine($"- Атрибуты для поиска: {(values.Count > 0 ? string.Join(" ", values) : "не заданы")}");
             report.AppendLine($"- Имя для поиска: {(string.IsNullOrWhiteSpace(name) ? "не задано" : name)}");
 
-            try
             {
-                Message = "Читаю RTTI движка…";
-                var rttiStats = ParseRtti();
-                report.AppendLine($"- RTTI: классов {rttiStats.types}, локаторов {rttiStats.cols}, vtable {_vtCount} ({sw.Elapsed.TotalSeconds:0.0} с)");
+                report.AppendLine($"- RTTI: классов {_classNames.Count}, vtable {_vtCount} ({sw.Elapsed.TotalSeconds:0.0} с)");
 
                 Message = "Сканирую память игры…";
                 var scan = ScanHeap(values, name);
@@ -173,11 +167,6 @@ namespace FM27RTE.Plugin
                 report.Append(BuildPlayerMatchSection(values));
                 report.Append(BuildValueSection(values, scan.rawHits, scan.x5Hits));
                 report.Append(BuildNameSection(name, scan.nameHits));
-            }
-            finally
-            {
-                Free(_vtBlock); Free(_vtClassBlock);
-                _vtBlock = _vtClassBlock = IntPtr.Zero;
             }
 
             report.AppendLine();
@@ -195,6 +184,69 @@ namespace FM27RTE.Plugin
                 .ToList();
 
         // ---------------- RTTI ----------------
+
+        private readonly object _rttiLock = new object();
+
+        /// <summary>Разбирает RTTI один раз и держит таблицу vtable до конца сессии игры (её используют поиск и консоль).</summary>
+        internal void EnsureRtti()
+        {
+            lock (_rttiLock)
+            {
+                if (_vtBlock != IntPtr.Zero) return;
+                var mod = Process.GetCurrentProcess().Modules.Cast<ProcessModule>()
+                    .FirstOrDefault(m => string.Equals(m.ModuleName, EngineModuleName, StringComparison.OrdinalIgnoreCase));
+                if (mod == null) throw new InvalidOperationException("Модуль движка " + EngineModuleName + " не найден в процессе.");
+                _modBase = (ulong)mod.BaseAddress.ToInt64();
+                _modSize = (ulong)mod.ModuleMemorySize;
+                ParseRtti();
+            }
+        }
+
+        internal ulong ModuleBase => _modBase;
+        internal ulong ModuleSize => _modSize;
+        internal IReadOnlyList<string> ClassNames => _classNames;
+        internal int ClassIndexOf(string name) => _classIndex.TryGetValue(name, out var i) ? i : -1;
+
+        /// <summary>
+        /// Обходит всю читаемую приватную память процесса кусками (с перекрытием overlap байт),
+        /// пропуская собственные буферы. visitor(адрес куска, указатель, длина) → false, чтобы остановиться.
+        /// </summary>
+        internal long ForEachHeapChunk(Func<ulong, IntPtr, int, bool> visitor, int overlap = Window)
+        {
+            var buf = Alloc(Chunk);
+            _ownBlocks.Add(buf.ToInt64());
+            long total = 0;
+            try
+            {
+                ulong addr = 0x10000;
+                const ulong maxAddr = 0x7FFF_FFFF_0000;
+                while (addr < maxAddr)
+                {
+                    if (VirtualQuery((IntPtr)(long)addr, out var mbi, (IntPtr)sizeof(MEMORY_BASIC_INFORMATION)) == IntPtr.Zero) break;
+                    ulong rBase = (ulong)mbi.BaseAddress.ToInt64();
+                    ulong rSize = (ulong)mbi.RegionSize.ToInt64();
+                    ulong next = rBase + rSize;
+                    if (next <= addr) break;
+                    addr = next;
+                    if (mbi.State != MEM_COMMIT || mbi.Type != MEM_PRIVATE || !IsReadable(mbi.Protect)) continue;
+                    if (_ownBlocks.Contains(mbi.AllocationBase.ToInt64())) continue;
+                    for (ulong off = 0; off < rSize; off += (ulong)(Chunk - overlap))
+                    {
+                        int want = (int)Math.Min((ulong)Chunk, rSize - off);
+                        if (!Read(rBase + off, buf, want, out int got) || got < 16) break;
+                        total += got;
+                        if (!visitor(rBase + off, buf, got)) return total;
+                        if (got < want) break;
+                    }
+                }
+            }
+            finally
+            {
+                Free(buf);
+                _ownBlocks.Remove(buf.ToInt64());
+            }
+            return total;
+        }
 
         private (int types, int cols) ParseRtti()
         {
@@ -288,7 +340,7 @@ namespace FM27RTE.Plugin
             return string.Join("::", parts);
         }
 
-        private int FindVtable(ulong q)
+        internal int FindVtable(ulong q)
         {
             if (q < _vtMin || q > _vtMax) return -1;
             ulong* vtp = (ulong*)_vtBlock;
@@ -464,7 +516,7 @@ namespace FM27RTE.Plugin
 
         // ---------------- кто владелец адреса ----------------
 
-        private (string cls, ulong obj, long offset) FindOwner(ulong address, int maxBack = 0x2000)
+        internal (string cls, ulong obj, long offset) FindOwner(ulong address, int maxBack = 0x2000)
         {
             ulong a = address & ~7UL;
             for (ulong back = 0; back <= (ulong)maxBack; back += 8)
@@ -657,7 +709,7 @@ namespace FM27RTE.Plugin
         }
 
         /// <summary>Hex-дамп с пометками: указатели на vtable (имя класса) и в модуль движка.</summary>
-        private string Dump(ulong address, int size, string title)
+        internal string Dump(ulong address, int size, string title)
         {
             var sb = new StringBuilder();
             sb.AppendLine($"```");

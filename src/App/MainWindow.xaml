@@ -28,6 +28,7 @@
                 <Button x:Name="NavInstall" Content="🧩  Установка" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="PageInstall"/>
                 <Button x:Name="NavResearch" Content="🔬  Исследование" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="PageResearch"/>
                 <Button x:Name="NavPlayers" Content="👤  Игроки" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="PagePlayers"/>
+                <Button x:Name="NavConsole" Content="⌨  Консоль" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="PageConsole"/>
                 <Button x:Name="NavUpdates" Content="⬆  Обновления" Style="{StaticResource NavBtn}" Click="Nav_Click" Tag="PageUpdates"/>
             </StackPanel>
         </Border>
@@ -131,6 +132,24 @@
                 <TextBlock Style="{StaticResource Hint}" Text="Поиск, карточка игрока и редактирование появятся на этапах 2–4. Сначала нужно исследование: по его отчёту станет понятно, в каких классах FM27 хранит игроков, атрибуты, CA/PA и контракты."/>
                 <Button Content="Перейти к исследованию" Style="{StaticResource PrimaryBtn}" HorizontalAlignment="Left" Click="Nav_Click" Tag="PageResearch"/>
             </StackPanel>
+
+            <!-- Консоль исследования памяти -->
+            <DockPanel x:Name="PageConsole" Visibility="Collapsed">
+                <StackPanel DockPanel.Dock="Top">
+                    <TextBlock Text="Консоль исследования памяти" Style="{StaticResource H1}"/>
+                    <TextBlock Style="{StaticResource Hint}" Text="Для разработки: команды только читают память игры. Впишите команды (по одной в строке, help — список) и нажмите «Выполнить». Результат сохраняется в research/dev_out.txt."/>
+                    <TextBox x:Name="DevInput" Height="110" AcceptsReturn="True" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto"
+                             HorizontalScrollBarVisibility="Auto" FontFamily="Consolas" Padding="6"
+                             Background="{StaticResource Panel}" Foreground="{StaticResource Text}" BorderBrush="{StaticResource Line}" Text="help"/>
+                    <WrapPanel Margin="0,8,0,0">
+                        <Button x:Name="DevRunBtn" Content="Выполнить" Style="{StaticResource PrimaryBtn}" Click="DevRun_Click"/>
+                        <TextBlock x:Name="DevInfo" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="8,0,0,8"/>
+                    </WrapPanel>
+                </StackPanel>
+                <TextBox x:Name="DevOutput" IsReadOnly="True" TextWrapping="NoWrap" FontFamily="Consolas" Padding="8"
+                         HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+                         Background="{StaticResource Panel}" Foreground="{StaticResource Text}" BorderBrush="{StaticResource Line}"/>
+            </DockPanel>
 
             <!-- Обновления -->
             <StackPanel x:Name="PageUpdates" Visibility="Collapsed">
