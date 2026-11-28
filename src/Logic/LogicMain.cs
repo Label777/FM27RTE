@@ -24,6 +24,7 @@ namespace FM27RTE.Plugin
         internal MemoryScanner Memory { get; private set; }
         internal DevConsole Dev { get; private set; }
         internal PlayerReader Players { get; private set; }
+        internal PlayerEditor Editor { get; private set; }
         private ApiRoutes _routes;
 
         public string Version =>
@@ -41,6 +42,7 @@ namespace FM27RTE.Plugin
             Memory = new MemoryScanner(host.Log, ResearchFolder);
             Dev = new DevConsole(Memory, host.Log, ResearchFolder);
             Players = new PlayerReader(Memory);
+            Editor = new PlayerEditor(Players, ResearchFolder);
             _routes = new ApiRoutes(this);
             if (host.ResearchOnStart) Scanner.RunInBackground();
         }
@@ -75,13 +77,13 @@ namespace FM27RTE.Plugin
                 ResearchRunning = Scanner.IsRunning,
                 DataMapReady = true,
                 SaveLoaded = null,
-                WriteEnabled = false,
+                WriteEnabled = true,
                 MemoryRunning = Memory.IsRunning,
                 MemoryDone = Memory.Done,
                 MemoryMessage = Memory.Message,
                 DevRunning = Dev.IsRunning,
                 DevMessage = Dev.Message,
-                Message = "Этап 2: поиск и карточка игрока (только чтение). " + Host.LogicInfo
+                Message = "Этап 3: поиск, карточка и изменение игроков. " + Host.LogicInfo
             };
         }
     }

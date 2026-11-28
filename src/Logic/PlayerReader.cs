@@ -129,7 +129,7 @@ namespace FM27RTE.Plugin
 
         // ---------- низкоуровневое чтение ----------
 
-        private static ulong Ptr(ulong addr) => MemoryScanner.ReadQword(addr, out var v) ? v : 0;
+        internal static ulong Ptr(ulong addr) => MemoryScanner.ReadQword(addr, out var v) ? v : 0;
 
         private static int U16(ulong addr)
         {
@@ -164,7 +164,7 @@ namespace FM27RTE.Plugin
             return new DateTime(year, 1, 1).AddDays(day - 1).ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
         }
 
-        private bool IsPlayer(ulong addr)
+        internal bool IsPlayer(ulong addr)
         {
             int idx = _mem.ClassIndexOf(Layout.PlayerClass);
             return idx >= 0 && MemoryScanner.ReadQword(addr, out var vt) && _mem.FindVtable(vt) == idx;
@@ -173,7 +173,7 @@ namespace FM27RTE.Plugin
         private static string FirstName(ulong p) => Str(Ptr(Ptr(p + Layout.FirstNameEntry)));
         private static string LastName(ulong p) => Str(Ptr(Ptr(p + Layout.LastNameEntry)));
 
-        private static string DisplayName(ulong p)
+        internal static string DisplayName(ulong p)
         {
             var common = Str(Ptr(p + Layout.CommonNamePtr));
             var first = FirstName(p);

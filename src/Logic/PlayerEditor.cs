@@ -1,0 +1,224 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using FM27RTE.Shared;
+
+namespace FM27RTE.Plugin
+{
+    /// <summary>
+    /// Этап 3: изменение данных игрока в памяти движка с журналом и откатом.
+    /// Каждое изменение: проверяем, что объект всё ещё тот же игрок, запоминаем старые байты,
+    /// пишем, читаем обратно для проверки. Журнал сохраняется в research/edits.json.
+    /// В сейв изменения попадут, когда пользователь сохранит игру в FM.
+    /// </summary>
+    internal class PlayerEditor
+    {
+        private readonly PlayerReader _reader;
+        private readonly string _journalPath;
+        private readonly object _lock = new object();
+        private readonly List<EditRecordDto> _journal;
+
+        public PlayerEditor(PlayerReader reader, string researchFolder)
+        {
+            _reader = reader;
+            _journalPath = Path.Combine(researchFolder, "edits.json");
+            _journal = Load(_journalPath);
+        }
+
+        private static List<EditRecordDto> Load(string path)
+        {
+            try
+            {
+                if (File.Exists(path))
+                    return JsonSerializer.Deserialize<List<EditRecordDto>>(File.ReadAllText(path), RteProtocol.Json) ?? new List<EditRecordDto>();
+            }
+            catch { }
+            return new List<EditRecordDto>();
+        }
+
+        private void Save()
+        {
+            try
+            {
+                File.WriteAllText(_journalPath, JsonSerializer.Serialize(_journal, new JsonSerializerOptions(RteProtocol.Json) { WriteIndented = true }));
+            }
+            catch { }
+        }
+
+        public List<EditRecordDto> Journal()
+        {
+            lock (_lock) return _journal.AsEnumerable().Reverse().Take(500).ToList();
+        }
+
+        // ---------- описание полей ----------
+
+        private class FieldTarget
+        {
+            public ulong Address;
+            public int Size;
+            public string Name;
+            public Func<byte[], string> Format;
+            public Func<string, byte[], byte[]> Parse; // (ввод, старые байты) → новые байты
+        }
+
+        private static string Hex(byte[] b) => BitConverter.ToString(b).Replace("-", " ");
+        private static byte[] FromHex(string s) => s.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(x => Convert.ToByte(x, 16)).ToArray();
+
+        private static int ParseInt(string s, int min, int max, string what)
+        {
+            if (!int.TryParse((s ?? "").Trim().Replace(" ", "").Replace(" ", ""), NumberStyles.Integer, CultureInfo.InvariantCulture, out var v))
+                throw new ArgumentException($"{what}: нужно целое число");
+            if (v < min || v > max) throw new ArgumentException($"{what}: допустимо от {min} до {max}");
+            return v;
+        }
+
+        internal static byte[] EncodeDate(string s)
+        {
+            if (!DateTime.TryParseExact((s ?? "").Trim(), new[] { "dd.MM.yyyy", "d.M.yyyy", "dd.MM.yy" },
+                    CultureInfo.InvariantCulture, DateTimeStyles.None, out var d))
+                throw new ArgumentException("Дата: формат ДД.ММ.ГГГГ");
+            if (d.Year < 2000 || d.Year > 2100) throw new ArgumentException("Дата: год от 2000 до 2100");
+            var b = new byte[4];
+            BitConverter.GetBytes((ushort)d.DayOfYear).CopyTo(b, 0);
+            BitConverter.GetBytes((ushort)d.Year).CopyTo(b, 2);
+            return b;
+        }
+
+        private FieldTarget Resolve(ulong p, string field)
+        {
+            if (field.StartsWith("attr:"))
+            {
+                var key = field.Substring(5);
+                var a = AttributeMap.All.FirstOrDefault(x => x.key == key);
+                if (a.key == null) throw new ArgumentException("Неизвестный атрибут: " + key);
+                return new FieldTarget
+                {
+                    Address = p + Layout.PlayingData + (ulong)a.off,
+                    Size = 1,
+                    Name = a.name,
+                    Format = b => $"{AttributeMap.Display(b[0])} ({b[0]})",
+                    Parse = (s, old) =>
+                    {
+                        // «15» — экранное значение 1–20; «i:73» — точное внутреннее 1–100.
+                        s = (s ?? "").Trim();
+                        if (s.StartsWith("i:")) return new[] { (byte)ParseInt(s.Substring(2), 1, 100, a.name) };
+                        int disp = ParseInt(s, 1, 20, a.name);
+                        if (AttributeMap.Display(old[0]) == disp) return old; // то же значение на экране — не трогаем
+                        return new[] { (byte)Math.Min(100, disp * 5) };
+                    }
+                };
+            }
+
+            switch (field)
+            {
+                case "ca":
+                    return U16Field(p + Layout.CurrentAbility, "Текущие способности (CA)", 1, 200);
+                case "pa":
+                    return U16Field(p + Layout.PotentialAbility, "Потенциал (PA)", 1, 200);
+                case "wage":
+                {
+                    ulong c = PlayerReader.Ptr(p + Layout.ContractPtr);
+                    if (c == 0) throw new ArgumentException("У игрока нет контракта");
+                    return new FieldTarget
+                    {
+                        Address = c + Layout.ContractWage, Size = 4, Name = "Зарплата (£/нед)",
+                        Format = b => BitConverter.ToUInt32(b, 0).ToString("N0", CultureInfo.GetCultureInfo("ru-RU")),
+                        Parse = (s, _) => BitConverter.GetBytes((uint)ParseInt(s, 0, 50_000_000, "Зарплата"))
+                    };
+                }
+                case "contract_end":
+                {
+                    ulong c = PlayerReader.Ptr(p + Layout.ContractPtr);
+                    if (c == 0) throw new ArgumentException("У игрока нет контракта");
+                    return new FieldTarget
+                    {
+                        Address = c + Layout.ContractEnd, Size = 4, Name = "Контракт до",
+                        Format = b =>
+                        {
+                            int day = BitConverter.ToUInt16(b, 0), year = BitConverter.ToUInt16(b, 2);
+                            return year < 1900 || day < 1 || day > 366 ? Hex(b)
+                                : new DateTime(year, 1, 1).AddDays(day - 1).ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
+                        },
+                        Parse = (s, _) => EncodeDate(s)
+                    };
+                }
+                default:
+                    throw new ArgumentException("Это поле пока нельзя менять: " + field);
+            }
+        }
+
+        private static FieldTarget U16Field(ulong addr, string name, int min, int max) => new FieldTarget
+        {
+            Address = addr, Size = 2, Name = name,
+            Format = b => BitConverter.ToInt16(b, 0).ToString(),
+            Parse = (s, _) => BitConverter.GetBytes((short)ParseInt(s, min, max, name))
+        };
+
+        // ---------- изменение и откат ----------
+
+        public EditResultDto Edit(EditRequestDto req)
+        {
+            lock (_lock)
+            {
+                if (!ulong.TryParse(req.Id ?? "", NumberStyles.HexNumber, null, out var p) || !_reader.IsPlayer(p))
+                    throw new ArgumentException("Игрок не найден в памяти — повторите поиск.");
+
+                var t = Resolve(p, req.Field ?? "");
+                var old = MemoryScanner.ReadBytes(t.Address, t.Size) ?? throw new InvalidOperationException("Не удалось прочитать текущее значение");
+                var neu = t.Parse(req.Value, old);
+                if (neu.SequenceEqual(old))
+                    return new EditResultDto { Record = null, Player = _reader.Get(req.Id) };
+
+                if (!MemoryScanner.WriteBytes(t.Address, neu))
+                    throw new InvalidOperationException("Игра не дала записать значение (память недоступна)");
+                var check = MemoryScanner.ReadBytes(t.Address, t.Size);
+                if (check == null || !check.SequenceEqual(neu))
+                    throw new InvalidOperationException("Записанное значение не подтвердилось при проверке");
+
+                var rec = new EditRecordDto
+                {
+                    Seq = (_journal.Count == 0 ? 0 : _journal.Max(x => x.Seq)) + 1,
+                    Time = DateTime.Now.ToString("dd.MM HH:mm:ss"),
+                    PlayerId = $"{p:X}",
+                    PlayerName = PlayerReader.DisplayName(p),
+                    Field = req.Field,
+                    FieldName = t.Name,
+                    OldValue = t.Format(old),
+                    NewValue = t.Format(neu),
+                    Address = $"{t.Address:X}",
+                    OldBytes = Hex(old),
+                    NewBytes = Hex(neu)
+                };
+                _journal.Add(rec);
+                Save();
+                return new EditResultDto { Record = rec, Player = _reader.Get(req.Id) };
+            }
+        }
+
+        public EditRecordDto Undo(int seq)
+        {
+            lock (_lock)
+            {
+                var rec = _journal.FirstOrDefault(x => x.Seq == seq) ?? throw new ArgumentException("Нет такой записи в журнале");
+                if (rec.Undone) throw new ArgumentException("Это изменение уже отменено");
+                if (!ulong.TryParse(rec.PlayerId, NumberStyles.HexNumber, null, out var p) || !_reader.IsPlayer(p)
+                    || PlayerReader.DisplayName(p) != rec.PlayerName)
+                    throw new InvalidOperationException("Игрок в памяти уже не тот (игра перезапускалась?) — откатить нельзя.");
+
+                ulong addr = ulong.Parse(rec.Address, NumberStyles.HexNumber);
+                var oldBytes = FromHex(rec.OldBytes);
+                var cur = MemoryScanner.ReadBytes(addr, oldBytes.Length);
+                if (cur == null || Hex(cur) != rec.NewBytes)
+                    throw new InvalidOperationException("Значение уже изменилось в игре после правки — откат не выполнен, чтобы ничего не испортить.");
+                if (!MemoryScanner.WriteBytes(addr, oldBytes))
+                    throw new InvalidOperationException("Игра не дала записать значение");
+                rec.Undone = true;
+                Save();
+                return rec;
+            }
+        }
+    }
+}

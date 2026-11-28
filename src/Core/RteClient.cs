@@ -101,6 +101,32 @@ public class RteClient
         return await resp.Content.ReadFromJsonAsync<PlayerDto>(RteProtocol.Json);
     }
 
+    private async Task<T?> PostAsync<T>(PluginConnection c, string path, object body)
+    {
+        var req = Req(HttpMethod.Post, c, path);
+        req.Content = new StringContent(System.Text.Json.JsonSerializer.Serialize(body, RteProtocol.Json), System.Text.Encoding.UTF8, "application/json");
+        using var resp = await _slow.SendAsync(req);
+        if (!resp.IsSuccessStatusCode)
+        {
+            var err = await resp.Content.ReadFromJsonAsync<ErrorDto>(RteProtocol.Json);
+            throw new InvalidOperationException(err?.Error ?? resp.StatusCode.ToString());
+        }
+        return await resp.Content.ReadFromJsonAsync<T>(RteProtocol.Json);
+    }
+
+    public Task<EditResultDto?> EditAsync(PluginConnection c, string id, string field, string value) =>
+        PostAsync<EditResultDto>(c, "/api/edit", new EditRequestDto { Id = id, Field = field, Value = value });
+
+    public Task<EditRecordDto?> UndoAsync(PluginConnection c, int seq) =>
+        PostAsync<EditRecordDto>(c, "/api/undo", new UndoRequestDto { Seq = seq });
+
+    public async Task<List<EditRecordDto>?> GetJournalAsync(PluginConnection c)
+    {
+        using var resp = await _http.SendAsync(Req(HttpMethod.Get, c, "/api/journal"));
+        if (!resp.IsSuccessStatusCode) return null;
+        return await resp.Content.ReadFromJsonAsync<List<EditRecordDto>>(RteProtocol.Json);
+    }
+
     public async Task<ResearchSummaryDto?> GetResearchAsync(PluginConnection c)
     {
         using var resp = await _http.SendAsync(Req(HttpMethod.Get, c, "/api/research"));

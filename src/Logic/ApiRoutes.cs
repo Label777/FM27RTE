@@ -70,9 +70,23 @@ namespace FM27RTE.Plugin
                 }
 
                 case "POST /api/edit":
+                {
+                    var req = System.Text.Json.JsonSerializer.Deserialize<EditRequestDto>(r.Body ?? "", RteProtocol.Json);
+                    try { return Resp.Json(_p.Editor.Edit(req)); }
+                    catch (ArgumentException ex) { return Resp.Error(ex.Message, 400); }
+                    catch (InvalidOperationException ex) { return Resp.Error(ex.Message, 409); }
+                }
+
                 case "POST /api/undo":
-                    return Resp.Error(
-                        "Запись появится на этапе 3.", 501);
+                {
+                    var req = System.Text.Json.JsonSerializer.Deserialize<UndoRequestDto>(r.Body ?? "", RteProtocol.Json);
+                    try { return Resp.Json(_p.Editor.Undo(req?.Seq ?? 0)); }
+                    catch (ArgumentException ex) { return Resp.Error(ex.Message, 400); }
+                    catch (InvalidOperationException ex) { return Resp.Error(ex.Message, 409); }
+                }
+
+                case "GET /api/journal":
+                    return Resp.Json(_p.Editor.Journal());
 
                 default:
                     return Resp.Error("Нет такого метода: " + r.Method + " " + r.Path, 404);

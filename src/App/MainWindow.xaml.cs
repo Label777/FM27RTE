@@ -76,9 +76,10 @@ public partial class MainWindow : Window
     private void Nav_Click(object sender, RoutedEventArgs e)
     {
         var target = (sender as FrameworkElement)?.Tag as string;
-        foreach (var page in new FrameworkElement[] { PageGame, PageInstall, PageResearch, PagePlayers, PageConsole, PageUpdates })
+        foreach (var page in new FrameworkElement[] { PageGame, PageInstall, PageResearch, PagePlayers, PageJournal, PageConsole, PageUpdates })
             page.Visibility = page.Name == target ? Visibility.Visible : Visibility.Collapsed;
         if (target == "PageResearch") _ = LoadResearchAsync(quiet: true);
+        if (target == "PageJournal") _ = LoadJournalAsync();
     }
 
     // ---------- статус ----------
@@ -353,49 +354,89 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ShowPlayerCard(PlayerDto p)
+    // ---------- карточка с редактированием ----------
+    private PlayerDto? _card;
+    private readonly Dictionary<string, (TextBox box, string original)> _fields = new();
+    private TextBlock? _cardStatus;
+    private bool _backupAsked;
+
+    private TextBox FieldBox(string field, string value, double width)
     {
+        var tb = new TextBox
+        {
+            Text = value, Width = width, Padding = new Thickness(4, 1, 4, 1), HorizontalContentAlignment = HorizontalAlignment.Right,
+            Background = (Brush)FindResource("Bg"), Foreground = (Brush)FindResource("Text"), BorderBrush = (Brush)FindResource("Line")
+        };
+        tb.TextChanged += (_, _) =>
+        {
+            bool changed = _fields.TryGetValue(field, out var f) && tb.Text.Trim() != f.original;
+            tb.BorderBrush = changed ? Yellow : (Brush)FindResource("Line");
+        };
+        _fields[field] = (tb, value);
+        return tb;
+    }
+
+    private void ShowPlayerCard(PlayerDto p, string? status = null)
+    {
+        _card = p;
+        _fields.Clear();
         PlayerCard.Children.Clear();
         var muted = (Brush)FindResource("Muted");
         PlayerCard.Children.Add(new TextBlock { Text = $"{p.FirstName} {p.LastName}".Trim(), FontSize = 24, FontWeight = FontWeights.SemiBold });
         if (!string.IsNullOrEmpty(p.FullName))
             PlayerCard.Children.Add(new TextBlock { Text = p.FullName, Foreground = muted });
-        PlayerCard.Children.Add(new TextBlock { Text = p.Club, FontSize = 16, Margin = new Thickness(0, 4, 0, 10) });
+        PlayerCard.Children.Add(new TextBlock { Text = p.Club, FontSize = 16, Margin = new Thickness(0, 4, 0, 8) });
 
-        void Info(string label, string value)
+        var buttons = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
+        var apply = new Button { Content = "💾  Применить изменения", Style = (Style)FindResource("PrimaryBtn") };
+        apply.Click += async (_, _) => await ApplyCardAsync();
+        var reset = new Button { Content = "↺  Сбросить ввод", Style = (Style)FindResource("Btn") };
+        reset.Click += (_, _) => { if (_card != null) ShowPlayerCard(_card); };
+        buttons.Children.Add(apply);
+        buttons.Children.Add(reset);
+        PlayerCard.Children.Add(buttons);
+        _cardStatus = new TextBlock { Text = status ?? "Измените значения (поле подсветится) и нажмите «Применить изменения».", Foreground = muted, Margin = new Thickness(0, 0, 0, 10) };
+        PlayerCard.Children.Add(_cardStatus);
+
+        void Row(string label, UIElement value)
         {
-            if (string.IsNullOrEmpty(value)) return;
-            var g = new Grid { Margin = new Thickness(0, 1, 0, 1) };
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(170) });
+            var g = new Grid { Margin = new Thickness(0, 2, 0, 2) };
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(190) });
             g.ColumnDefinitions.Add(new ColumnDefinition());
-            g.Children.Add(new TextBlock { Text = label, Foreground = muted });
-            var v = new TextBlock { Text = value };
-            Grid.SetColumn(v, 1);
-            g.Children.Add(v);
+            g.Children.Add(new TextBlock { Text = label, Foreground = muted, VerticalAlignment = VerticalAlignment.Center });
+            if (value is FrameworkElement fe) fe.HorizontalAlignment = HorizontalAlignment.Left;
+            Grid.SetColumn(value, 1);
+            g.Children.Add(value);
             PlayerCard.Children.Add(g);
         }
+        void Info(string label, string value) { if (!string.IsNullOrEmpty(value)) Row(label, new TextBlock { Text = value }); }
+
         Info("Дата рождения", p.BirthDate);
-        Info("Текущие способности (CA)", p.Ca.ToString());
-        Info("Потенциал (PA)", p.Pa.ToString());
-        Info("Зарплата", p.WageWeekly > 0 ? $"£{p.WageWeekly:N0} в неделю" : "");
-        Info("Контракт до", p.ContractEnd);
+        Row("Текущие способности (CA)", FieldBox("ca", p.Ca.ToString(), 70));
+        Row("Потенциал (PA)", FieldBox("pa", p.Pa.ToString(), 70));
+        if (!string.IsNullOrEmpty(p.ContractEnd))
+        {
+            Row("Зарплата, £ в неделю", FieldBox("wage", p.WageWeekly.ToString(), 110));
+            Row("Контракт до", FieldBox("contract_end", p.ContractEnd, 110));
+        }
         Info("В клубе с", p.ContractStart);
         Info("UID", p.Uid.ToString());
 
         var wrap = new WrapPanel { Margin = new Thickness(0, 14, 0, 0) };
         foreach (var grp in p.Attributes.GroupBy(a => a.Group))
         {
-            var box = new StackPanel { Width = 250, Margin = new Thickness(0, 0, 16, 16) };
+            var box = new StackPanel { Width = 270, Margin = new Thickness(0, 0, 18, 16) };
             box.Children.Add(new TextBlock { Text = grp.Key, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4) });
             foreach (var a in grp)
             {
-                var g = new Grid { ToolTip = $"Внутреннее значение: {a.Internal} из 100" };
+                var g = new Grid { ToolTip = $"Внутреннее значение: {a.Internal} из 100. Можно ввести точное: i:73", Margin = new Thickness(0, 1, 0, 1) };
                 g.ColumnDefinitions.Add(new ColumnDefinition());
-                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(32) });
-                g.Children.Add(new TextBlock { Text = a.Name });
-                var v = new TextBlock { Text = a.Display.ToString(), FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Right, Foreground = AttrBrush(a.Display) };
-                Grid.SetColumn(v, 1);
-                g.Children.Add(v);
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(46) });
+                g.Children.Add(new TextBlock { Text = a.Name, VerticalAlignment = VerticalAlignment.Center, Foreground = AttrBrush(a.Display) });
+                var tb = FieldBox("attr:" + a.Key, a.Display.ToString(), 40);
+                tb.FontWeight = FontWeights.SemiBold;
+                Grid.SetColumn(tb, 1);
+                g.Children.Add(tb);
                 box.Children.Add(g);
             }
             wrap.Children.Add(box);
@@ -403,9 +444,104 @@ public partial class MainWindow : Window
         PlayerCard.Children.Add(wrap);
         PlayerCard.Children.Add(new TextBlock
         {
-            Text = "Значения 1–20 как в игре; наведите на строку, чтобы увидеть точное внутреннее значение (1–100).",
+            Text = "Атрибуты 1–20 как в игре (цвет имени — уровень). Изменения действуют сразу в запущенной игре; в сейв они попадут, когда вы сохраните игру в FM.",
             Foreground = muted, Margin = new Thickness(0, 4, 0, 0)
         });
+    }
+
+    private async Task ApplyCardAsync()
+    {
+        if (_card == null || Game == null || RteClient.ReadConnection(Game) is not { } conn) return;
+        var changes = _fields.Where(f => f.Value.box.Text.Trim() != f.Value.original)
+            .Select(f => (field: f.Key, value: f.Value.box.Text.Trim())).ToList();
+        if (changes.Count == 0) { _cardStatus!.Text = "Нечего применять — вы ничего не изменили."; return; }
+
+        if (!_backupAsked)
+        {
+            var r = MessageBox.Show(this,
+                "Перед первым изменением сделать резервную копию последнего сейва?\n\n" +
+                "Изменения сначала действуют только в памяти игры. В сейв они попадут, когда вы сохраните игру — копия позволит вернуться назад.",
+                "FM27 RTE", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+            if (r == MessageBoxResult.Cancel) return;
+            _backupAsked = true;
+            if (r == MessageBoxResult.Yes)
+            {
+                try
+                {
+                    var path = SaveBackup.BackupLatest();
+                    Updater.Log(path != null ? "Резервная копия сейва: " + path : "Сейвы FM27 не найдены для резервной копии");
+                    if (path == null)
+                        MessageBox.Show(this, "Сейвы FM27 не найдены в папке «Документы\\Sports Interactive». Изменения всё равно можно сделать.", "FM27 RTE");
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(this, "Не удалось сделать копию: " + ex.Message, "FM27 RTE");
+                }
+            }
+        }
+
+        int ok = 0;
+        var errors = new List<string>();
+        PlayerDto? latest = null;
+        foreach (var (field, value) in changes)
+        {
+            try
+            {
+                var res = await _client.EditAsync(conn, _card.Id, field, value);
+                if (res?.Player != null) latest = res.Player;
+                if (res?.Record != null) ok++;
+            }
+            catch (Exception ex)
+            {
+                var name = field.StartsWith("attr:") ? _card.Attributes.FirstOrDefault(a => "attr:" + a.Key == field)?.Name ?? field : field;
+                errors.Add($"{name}: {ex.Message}");
+            }
+        }
+        var msg = $"Применено изменений: {ok}." + (errors.Count > 0 ? " Ошибки: " + string.Join("; ", errors) : "") +
+                  (ok > 0 ? " Не забудьте сохранить игру в FM. Отменить можно в «Журнале»." : "");
+        if (latest != null) ShowPlayerCard(latest, msg);
+        else _cardStatus!.Text = msg;
+    }
+
+    // ---------- журнал ----------
+    private record JournalRow(int Seq, string Time, string PlayerName, string FieldName, string OldValue, string NewValue, string Status);
+
+    private async Task LoadJournalAsync()
+    {
+        if (Game == null || RteClient.ReadConnection(Game) is not { } conn) return;
+        try
+        {
+            var list = await _client.GetJournalAsync(conn);
+            if (list == null) { JournalInfo.Text = "Нет связи с плагином."; return; }
+            JournalList.ItemsSource = list.Select(r => new JournalRow(r.Seq, r.Time, r.PlayerName, r.FieldName, r.OldValue, r.NewValue,
+                r.Undone ? "отменено" : "")).ToList();
+            JournalInfo.Text = list.Count == 0 ? "Изменений пока нет." : $"Записей: {list.Count}.";
+        }
+        catch (Exception ex) { JournalInfo.Text = "Ошибка: " + ex.Message; }
+    }
+
+    private async void JournalRefresh_Click(object sender, RoutedEventArgs e) => await LoadJournalAsync();
+
+    private async void JournalUndo_Click(object sender, RoutedEventArgs e)
+    {
+        if (Game == null || RteClient.ReadConnection(Game) is not { } conn) return;
+        var rows = JournalList.SelectedItems.Cast<JournalRow>().Where(r => r.Status == "").OrderByDescending(r => r.Seq).ToList();
+        if (rows.Count == 0) { JournalInfo.Text = "Выберите изменения, которые ещё не отменены."; return; }
+        var errors = new List<string>();
+        int ok = 0;
+        foreach (var r in rows)
+        {
+            try { await _client.UndoAsync(conn, r.Seq); ok++; }
+            catch (Exception ex) { errors.Add($"№{r.Seq}: {ex.Message}"); }
+        }
+        await LoadJournalAsync();
+        JournalInfo.Text = $"Отменено: {ok}." + (errors.Count > 0 ? " Не удалось: " + string.Join("; ", errors) : "");
+    }
+
+    private void OpenBackups_Click(object sender, RoutedEventArgs e)
+    {
+        Directory.CreateDirectory(SaveBackup.BackupDir);
+        OpenFolder(SaveBackup.BackupDir);
     }
 
     private static Brush AttrBrush(int v) => v >= 16 ? Green : v >= 11 ? Brushes.WhiteSmoke : v >= 6 ? Yellow : Red;

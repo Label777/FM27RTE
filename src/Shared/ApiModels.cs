@@ -158,6 +158,41 @@ namespace FM27RTE.Shared
         public List<PlayerBriefDto> Players { get; set; } = new List<PlayerBriefDto>();
     }
 
+    public class EditRequestDto
+    {
+        public string Id { get; set; } = "";
+        /// <summary>attr:&lt;ключ&gt;, ca, pa, wage, contract_end</summary>
+        public string Field { get; set; } = "";
+        public string Value { get; set; } = "";
+    }
+
+    public class EditRecordDto
+    {
+        public int Seq { get; set; }
+        public string Time { get; set; } = "";
+        public string PlayerId { get; set; } = "";
+        public string PlayerName { get; set; } = "";
+        public string Field { get; set; } = "";
+        public string FieldName { get; set; } = "";
+        public string OldValue { get; set; } = "";
+        public string NewValue { get; set; } = "";
+        public string Address { get; set; } = "";
+        public string OldBytes { get; set; } = "";
+        public string NewBytes { get; set; } = "";
+        public bool Undone { get; set; }
+    }
+
+    public class EditResultDto
+    {
+        public EditRecordDto Record { get; set; }
+        public PlayerDto Player { get; set; }
+    }
+
+    public class UndoRequestDto
+    {
+        public int Seq { get; set; }
+    }
+
     public class ErrorDto
     {
         public string Error { get; set; } = "";

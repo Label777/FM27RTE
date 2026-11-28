@@ -116,6 +116,15 @@ namespace FM27RTE.Plugin
             return buf;
         }
 
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool WriteProcessMemory(IntPtr hProcess, IntPtr baseAddress, byte[] buffer, IntPtr size, out IntPtr written);
+
+        /// <summary>Запись в память игры. WriteProcessMemory не роняет игру при неверном адресе — просто вернёт false.</summary>
+        internal static bool WriteBytes(ulong address, byte[] data)
+        {
+            return WriteProcessMemory(Self, (IntPtr)(long)address, data, (IntPtr)data.Length, out var w) && (long)w == data.Length;
+        }
+
         internal static bool ReadQword(ulong address, out ulong value)
         {
             ulong v = 0;
