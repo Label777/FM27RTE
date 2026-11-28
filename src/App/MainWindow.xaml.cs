@@ -472,14 +472,15 @@ public partial class MainWindow : Window
             var allMax = new Button { Content = "🎓  Все атрибуты персонала на 20", Style = (Style)FindResource("Btn"), Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
             allMax.Click += async (_, _) =>
             {
-                foreach (var kv in _fields.Where(f => f.Key.StartsWith("staff:")).ToList()) kv.Value.box.Text = "20";
+                // только сопоставленные атрибуты; «Байт N» (ещё не определённые) не трогаем
+                foreach (var kv in _fields.Where(f => f.Key.StartsWith("staff:") && !f.Key.StartsWith("staff:b")).ToList()) kv.Value.box.Text = "20";
                 await ApplyCardAsync();
             };
             PlayerCard.Children.Add(allMax);
             PlayerCard.Children.Add(swrap);
             PlayerCard.Children.Add(new TextBlock
             {
-                Text = "Атрибуты персонала 1–20. В игре они показаны словами («Хорошие», «Превосходные»). Изменения действуют сразу; в сейв попадут, когда вы сохраните игру в FM.",
+                Text = "Атрибуты персонала 1–20. В игре они показаны словами: ≤3 «Неподходящие», 4–6 «Приемлемые», 7–9 «Опытные», 10–11 «Средние», 12–14 «Хорошие», 15–17 «Очень хорошие», 18–19 «Превосходные», 20 «Особые». В памяти игры изменение действует сразу, но экран профиля в FM кеширует слова и обновит их позже (обычно после следующего игрового дня). В сейв попадёт, когда вы сохраните игру в FM. Группа «Не сопоставлено» — байты, назначение которых ещё уточняется (среди них «Работа с молодыми», «Авторитет», «Адаптивность», «Решительность»); кнопка «на 20» их не меняет.",
                 Foreground = muted, Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap
             });
             return;
