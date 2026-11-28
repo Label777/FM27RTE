@@ -23,6 +23,9 @@ namespace FM27RTE.Plugin
   find ТЕКСТ [МАКС]           — найти текст в памяти (UTF-8 и UTF-16), с владельцем
   findhex ""AA BB CC"" [МАКС]   — найти байты
   findptr АДРЕС [ОКНО] [МАКС] — кто ссылается на [АДРЕС, АДРЕС+ОКНО)
+  squad КОМАНДА               — состав команды (адрес db::TEAM из teams)
+  release ИГРОК…              — сделать свободными агентами (пишется в журнал, отменяется там же)
+  transfer КОМАНДА ИГРОК…     — перевести игроков в команду (пишется в журнал)
   myteam                      — ваш клуб (команда, которую вы тренируете)
   teams НАЗВАНИЕ              — клубы: основная команда, состав, куча памяти состава
   refs АДРЕС [МАКС]           — кто ссылается на объект; для ссылок из массивов — чей это массив (владелец, смещение, длина)
@@ -41,6 +44,7 @@ namespace FM27RTE.Plugin
         private readonly MemoryScanner _mem;
         internal PlayerReader Players { get; set; }
         internal TransferService Transfers { get; set; }
+        internal PlayerEditor Editor { get; set; }
         private readonly Dictionary<string, (ulong addr, byte[] data, ulong contract, byte[] cdata)> _snaps = new Dictionary<string, (ulong, byte[], ulong, byte[])>();
         private readonly ManualLogSource _log;
         private readonly string _out;
@@ -156,6 +160,29 @@ namespace FM27RTE.Plugin
                 case "findptr": FindPtr(Num(t[1]), Int(t, 2, 8), Int(t, 3, 30), sb); break;
                 case "findval": FindVal(t, sb); break;
                 case "refs": Refs(Num(t[1]), Int(t, 2, 200), sb); break;
+                case "squad":
+                {
+                    ulong tm = Num(t[1]);
+                    var sq = Transfers.Squad(tm);
+                    sb.AppendLine($"{Transfers.ClubName(tm)}: {(sq == null ? "?" : sq.Value.list.Count.ToString())} игроков");
+                    if (sq != null)
+                        foreach (var pl in sq.Value.list)
+                            sb.AppendLine($"  0x{pl:X}  {Players.DisplayName(pl)}  | команда 0x{PlayerReader.Ptr(pl + TransferService.PlayerTeam):X} / 0x{PlayerReader.Ptr(pl + TransferService.PlayerTeam2):X}");
+                    break;
+                }
+                case "release":
+                    foreach (var id in t.Skip(1))
+                        try { var r = Editor.Release($"{Num(id):X}"); sb.AppendLine($"  {r.Record.PlayerName}: {r.Record.OldValue} → свободный агент (журнал №{r.Record.Seq})"); }
+                        catch (Exception ex) { sb.AppendLine($"  0x{Num(id):X}: НЕ ВЫПОЛНЕНО — {ex.Message}"); }
+                    break;
+                case "transfer":
+                {
+                    string team = $"{Num(t[1]):X}";
+                    foreach (var id in t.Skip(2))
+                        try { var r = Editor.Transfer(new FM27RTE.Shared.TransferRequestDto { PlayerId = $"{Num(id):X}", TeamId = team }); sb.AppendLine($"  {r.Record.PlayerName}: {r.Record.OldValue} → {r.Record.NewValue} (журнал №{r.Record.Seq})"); }
+                        catch (Exception ex) { sb.AppendLine($"  0x{Num(id):X}: НЕ ВЫПОЛНЕНО — {ex.Message}"); }
+                    break;
+                }
                 case "myteam":
                 {
                     var m = Transfers?.MyTeam();

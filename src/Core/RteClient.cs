@@ -136,6 +136,9 @@ public class RteClient
     public Task<EditResultDto?> TransferAsync(PluginConnection c, string playerId, string teamId) =>
         PostAsync<EditResultDto>(c, "/api/transfer", new TransferRequestDto { PlayerId = playerId, TeamId = teamId });
 
+    public Task<EditResultDto?> ReleaseAsync(PluginConnection c, string playerId) =>
+        PostAsync<EditResultDto>(c, "/api/release", new TransferRequestDto { PlayerId = playerId });
+
     public async Task<List<TeamBriefDto>?> FindTeamsAsync(PluginConnection c, string query)
     {
         using var resp = await _slow.SendAsync(Req(HttpMethod.Get, c, "/api/teams?max=40&q=" + Uri.EscapeDataString(query)));

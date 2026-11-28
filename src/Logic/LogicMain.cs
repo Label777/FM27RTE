@@ -47,6 +47,7 @@ namespace FM27RTE.Plugin
             Transfers = new TransferService(Memory, Players);
             Editor = new PlayerEditor(Players, ResearchFolder) { Transfers = Transfers };
             Dev.Transfers = Transfers;
+            Dev.Editor = Editor;
             Scout = new ScoutService(Players, Transfers);
             _routes = new ApiRoutes(this);
             if (host.ResearchOnStart) Scanner.RunInBackground();

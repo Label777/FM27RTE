@@ -621,12 +621,29 @@ public partial class MainWindow : Window
         var find = new Button { Content = IconText("\uE721", "Найти клуб"), Style = (Style)FindResource("Btn") };
         var combo = new ComboBox { Width = 270, Margin = new Thickness(0, 0, 8, 8), IsEnabled = false };
         var go = new Button { Content = IconText("\uE72A", "Перевести"), Style = (Style)FindResource("Btn"), IsEnabled = false };
+        var release = new Button { Content = IconText("\uE8F8", "Сделать свободным агентом"), Style = (Style)FindResource("GhostBtn"), Margin = new Thickness(0, 6, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
         var setMine = new Button { Content = IconText("\uE734", "Это мой клуб"), Style = (Style)FindResource("Btn"), IsEnabled = false, Margin = new Thickness(8, 0, 0, 0) };
         row.Children.Add(q); row.Children.Add(find); row.Children.Add(combo); row.Children.Add(go); row.Children.Add(setMine);
         stack.Children.Add(row);
         var hint = new TextBlock { Foreground = muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0),
             Text = "Контракт (зарплата, срок) сохраняется, деньги клубам не переводятся. Делайте перевод, когда игра стоит на паузе (не во время обработки дня). Отменить можно в «Журнале»." };
         stack.Children.Add(hint);
+        stack.Children.Add(release);
+        release.Click += async (_, _) =>
+        {
+            if (Game == null || RteClient.ReadConnection(Game) is not { } conn) return;
+            var name = $"{p.FirstName} {p.LastName}".Trim();
+            if (MessageBox.Show(this, $"Сделать {name} свободным агентом? Он уйдёт из «{p.Club}», контракт расторгается.\n\nОтменить можно в «Журнале».",
+                    "FM27 RTE", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            if (!AskBackup()) return;
+            try
+            {
+                var res = await _client.ReleaseAsync(conn, p.Id);
+                var msg = $"Готово: {name} — свободный агент. Откройте состав в FM заново. Не забудьте сохранить игру.";
+                if (res?.Player != null) ShowPlayerCard(res.Player, msg); else hint.Text = msg;
+            }
+            catch (Exception ex) { hint.Text = "Не выполнено: " + ex.Message; }
+        };
 
         async Task Search()
         {
@@ -800,6 +817,9 @@ public partial class MainWindow : Window
             DevInfo.Text = "Нет связи с плагином. " + Diagnose(RteClient.IsGameRunning(Game));
             return;
         }
+        // Команды, которые меняют игру (release, transfer), — только после предложения сделать копию сейва
+        var lines = DevInput.Text.Split('\n').Select(l => l.Trim().ToLowerInvariant());
+        if (lines.Any(l => l.StartsWith("release ") || l.StartsWith("transfer ")) && !AskBackup()) return;
         DevRunBtn.IsEnabled = false;
         try
         {

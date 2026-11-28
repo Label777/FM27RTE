@@ -311,6 +311,35 @@ namespace FM27RTE.Plugin
             }
         }
 
+        /// <summary>Сделать игрока свободным агентом (с записью в журнал; откат возвращает контракт и место в составе).</summary>
+        public EditResultDto Release(string playerId)
+        {
+            lock (_lock)
+            {
+                if (Transfers == null) throw new InvalidOperationException("Операция недоступна");
+                if (!ulong.TryParse(playerId ?? "", NumberStyles.HexNumber, null, out var p) || !_reader.IsPlayer(p))
+                    throw new ArgumentException("Игрок не найден в памяти — повторите поиск.");
+                var (from, contract) = Transfers.Release(p);
+                var rec = new EditRecordDto
+                {
+                    Seq = (_journal.Count == 0 ? 0 : _journal.Max(x => x.Seq)) + 1,
+                    Time = DateTime.Now.ToString("dd.MM HH:mm:ss"),
+                    PlayerId = $"{p:X}",
+                    PlayerName = _reader.DisplayName(p),
+                    Field = "release",
+                    FieldName = "Клуб (свободный агент)",
+                    OldValue = Transfers.ClubName(from),
+                    NewValue = "свободный агент",
+                    Address = $"{contract:X}",
+                    OldBytes = $"{from:X}",
+                    NewBytes = "0"
+                };
+                _journal.Add(rec);
+                Save();
+                return new EditResultDto { Record = rec, Player = _reader.Get($"{p:X}") };
+            }
+        }
+
         public EditRecordDto Undo(int seq)
         {
             lock (_lock)
@@ -321,6 +350,13 @@ namespace FM27RTE.Plugin
                     || _reader.DisplayName(p) != rec.PlayerName)
                     throw new InvalidOperationException("Игрок в памяти уже не тот (игра перезапускалась?) — откатить нельзя.");
 
+                if (rec.Field == "release")
+                {
+                    Transfers.Restore(p, ulong.Parse(rec.OldBytes, NumberStyles.HexNumber), ulong.Parse(rec.Address, NumberStyles.HexNumber));
+                    rec.Undone = true;
+                    Save();
+                    return rec;
+                }
                 if (rec.Field == "transfer")
                 {
                     ulong fromTeam = ulong.Parse(rec.OldBytes, NumberStyles.HexNumber), toTeam = ulong.Parse(rec.NewBytes, NumberStyles.HexNumber);

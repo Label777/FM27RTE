@@ -332,7 +332,7 @@
             <DockPanel x:Name="PageConsole" Visibility="Collapsed">
                 <StackPanel DockPanel.Dock="Top">
                     <TextBlock Text="Консоль исследования памяти" Style="{StaticResource H1}"/>
-                    <TextBlock Style="{StaticResource Hint}" Text="Для разработки: команды только читают память игры. Впишите команды (по одной в строке, help — список) и нажмите «Выполнить». Результат сохраняется в research/dev_out.txt."/>
+                    <TextBlock Style="{StaticResource Hint}" Text="Для разработки. Впишите команды (по одной в строке, help — список) и нажмите «Выполнить». Почти все команды только читают память; release и transfer меняют игру и пишутся в «Журнал». Результат — в research/dev_out.txt."/>
                     <TextBox x:Name="DevInput" Height="110" AcceptsReturn="True" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto"
                              HorizontalScrollBarVisibility="Auto" FontFamily="Consolas" Padding="6"
                              Background="{StaticResource Panel}" Foreground="{StaticResource Text}" BorderBrush="{StaticResource Line}" Text="help"/>

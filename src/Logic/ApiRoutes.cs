@@ -114,6 +114,14 @@ namespace FM27RTE.Plugin
                     catch (InvalidOperationException ex) { return Resp.Error(ex.Message, 409); }
                 }
 
+                case "POST /api/release":
+                {
+                    var req = System.Text.Json.JsonSerializer.Deserialize<TransferRequestDto>(r.Body ?? "", RteProtocol.Json);
+                    try { return Resp.Json(_p.Editor.Release(req?.PlayerId)); }
+                    catch (ArgumentException ex) { return Resp.Error(ex.Message, 400); }
+                    catch (InvalidOperationException ex) { return Resp.Error(ex.Message, 409); }
+                }
+
                 case "GET /api/journal":
                     return Resp.Json(_p.Editor.Journal());
 

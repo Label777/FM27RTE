@@ -221,6 +221,70 @@ namespace FM27RTE.Plugin
             return best;
         }
 
+        /// <summary>Если игрок — капитан или вице-капитан команды, место освобождается (пустой капитан — обычное состояние у многих команд).</summary>
+        private static void ClearCaptaincy(ulong team, ulong p)
+        {
+            ulong pb = p + PersonBase;
+            if (Ptr(team + TeamCaptain) == pb) W64(team + TeamCaptain, 0);
+            if (Ptr(team + TeamViceCaptain) == pb) W64(team + TeamViceCaptain, 0);
+        }
+
+        /// <summary>
+        /// Сделать свободным агентом: убрать из состава, обнулить команду (+0x130/+0x138) и контракт (+0x330) — так устроены
+        /// свободные агенты в памяти игры. Объект контракта не удаляется: его адрес нужен для отката.
+        /// </summary>
+        public (ulong from, ulong contract) Release(ulong p)
+        {
+            lock (_lock)
+            {
+                if (!_reader.IsPlayer(p)) throw new ArgumentException("Это не игрок (или объект в памяти сменился — повторите поиск).");
+                ulong from = Ptr(p + PlayerTeam);
+                if (from == 0) throw new ArgumentException("Игрок уже свободный агент.");
+                if (!IsTeam(from) || Ptr(p + PlayerTeam2) != from)
+                    throw new ArgumentException("Игрок в аренде или заявлен за другую команду клуба — пропущен.");
+                ulong contract = Ptr(p + Layout.ContractPtr);
+                if (contract == 0 || Ptr(contract + ContractTeam) != from)
+                    throw new ArgumentException("Контракт игрока не совпадает с его командой (аренда/особый случай) — пропущен.");
+                var src = Squad(from) ?? throw new InvalidOperationException("Состав команды выглядит необычно — операция не выполнена.");
+                if (!src.list.Contains(p)) throw new InvalidOperationException("Игрок не найден в составе своей команды — операция не выполнена.");
+
+                WriteList(from, src.b, src.c, src.list.Where(x => x != p).ToList(), keepHeader: true);
+                ClearCaptaincy(from, p);
+                W64(p + PlayerTeam, 0);
+                W64(p + PlayerTeam2, 0);
+                W64(p + Layout.ContractPtr, 0);
+
+                if (Ptr(p + PlayerTeam) != 0 || (Squad(from)?.list.Contains(p) ?? true))
+                    throw new InvalidOperationException("Проверка после операции не прошла — отмените её в журнале.");
+                return (from, contract);
+            }
+        }
+
+        /// <summary>Откат «свободного агента»: вернуть контракт, команду и место в составе.</summary>
+        public void Restore(ulong p, ulong team, ulong contract)
+        {
+            lock (_lock)
+            {
+                if (!_reader.IsPlayer(p)) throw new ArgumentException("Игрок не найден в памяти.");
+                if (Ptr(p + PlayerTeam) != 0) throw new InvalidOperationException("Игрок уже в команде — откат не нужен.");
+                if (!IsTeam(team) || !IsClass(contract, "db::FULL_CONTRACT") || Ptr(contract + ContractTeam) != team)
+                    throw new InvalidOperationException("Команда или контракт уже не те (игра перезапускалась?) — откат невозможен.");
+                var dst = Squad(team) ?? throw new InvalidOperationException("Состав команды выглядит необычно.");
+                var dstNew = dst.list.Concat(new[] { p }).ToList();
+                if (dst.e < dst.c) WriteList(team, dst.b, dst.c, dstNew, keepHeader: true);
+                else
+                {
+                    var donor = FindDonor(0, team, dstNew.Count, (dst.c - dst.b) / 8)
+                        ?? throw new InvalidOperationException("Не нашёл, как расширить состав команды.");
+                    WriteList(team, donor.b, donor.c, dstNew, keepHeader: false);
+                    WriteList(donor.team, dst.b, dst.c, donor.list, keepHeader: false);
+                }
+                W64(p + Layout.ContractPtr, contract);
+                W64(p + PlayerTeam, team);
+                W64(p + PlayerTeam2, team);
+            }
+        }
+
         /// <summary>Перевод. Возвращает (старая команда, новая команда). Бросает исключение до любой записи, если что-то не сходится.</summary>
         public (ulong from, ulong to, string how) Transfer(ulong p, ulong to)
         {
@@ -235,9 +299,6 @@ namespace FM27RTE.Plugin
                 ulong contract = Ptr(p + Layout.ContractPtr);
                 if (contract == 0 || Ptr(contract + ContractTeam) != from || Ptr(contract + ContractTeam2) != from)
                     throw new ArgumentException("Контракт игрока не совпадает с его командой (аренда/особый случай) — перевод не выполнен.");
-                ulong pb = p + PersonBase;
-                if (Ptr(from + TeamCaptain) == pb || Ptr(from + TeamViceCaptain) == pb)
-                    throw new ArgumentException("Игрок — капитан или вице-капитан. Сначала назначьте другого капитана в игре.");
 
                 var src = Squad(from) ?? throw new InvalidOperationException("Состав старой команды выглядит необычно — перевод не выполнен.");
                 var dst = Squad(to) ?? throw new InvalidOperationException("Состав новой команды выглядит необычно — перевод не выполнен.");
@@ -279,6 +340,8 @@ namespace FM27RTE.Plugin
                         WriteList(donor.team, dst.b, dst.c, donor.list, keepHeader: false);
                     }
                 }
+
+                ClearCaptaincy(from, p);
 
                 // 3) ссылки игрока и контракта
                 W64(p + PlayerTeam, to);
