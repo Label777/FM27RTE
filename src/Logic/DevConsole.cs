@@ -30,7 +30,9 @@ namespace FM27RTE.Plugin
   player ИМЯ                  — найти игрока: адрес, клуб, байты позиций
   snap ИМЯ [ДЛИНА]            — запомнить объект игрока (и его контракт) для сравнения
   diff ИМЯ                    — что изменилось в объекте с момента snap
-  scanfields КЛАСС ДЛИНА РАЗМЕР [N] — статистика каждого поля по N объектам класса (поиск полей по диапазону)";
+  scanfields КЛАСС ДЛИНА РАЗМЕР [N] — статистика каждого поля по N объектам класса (поиск полей по диапазону)
+  snapdeep ИМЯ                — снимок игрока и всех объектов, на которые он ссылается (по 0x300 байт)
+  diffdeep ИМЯ                — что изменилось в игроке и связанных объектах с момента snapdeep";
 
         private readonly MemoryScanner _mem;
         internal PlayerReader Players { get; set; }
@@ -159,6 +161,8 @@ namespace FM27RTE.Plugin
                 case "snap": Snap(t, sb); break;
                 case "diff": Diff(string.Join(" ", t.Skip(1)), sb); break;
                 case "scanfields": ScanFields(t, sb); break;
+                case "snapdeep": SnapDeep(string.Join(" ", t.Skip(1)), sb); break;
+                case "diffdeep": DiffDeep(string.Join(" ", t.Skip(1)), sb); break;
                 default: sb.AppendLine("Неизвестная команда. help — список команд."); break;
             }
         }
@@ -428,6 +432,56 @@ namespace FM27RTE.Plugin
             }
             Cmp("игрок", s.addr, s.data);
             Cmp("контракт", s.contract, s.cdata);
+        }
+
+        private readonly Dictionary<string, List<(string label, ulong addr, byte[] data)>> _deep =
+            new Dictionary<string, List<(string, ulong, byte[])>>();
+
+        private void SnapDeep(string q, StringBuilder sb)
+        {
+            ulong p = FindPlayer(q, sb);
+            if (p == 0) return;
+            var list = new List<(string, ulong, byte[])>();
+            var self = MemoryScanner.ReadBytes(p, 0x3C8);
+            if (self == null) { sb.AppendLine("Не читается"); return; }
+            list.Add(("игрок", p, self));
+            for (int off = 0; off + 8 <= self.Length; off += 8)
+            {
+                ulong v = BitConverter.ToUInt64(self, off);
+                if (v < 0x10000000000 || v > 0x7FFF_FFFF_FFFF) continue;
+                if (v >= _mem.ModuleBase && v < _mem.ModuleBase + _mem.ModuleSize) continue;
+                if (v >= p && v < p + 0x3C8) continue;
+                var d = MemoryScanner.ReadBytes(v, 0x300) ?? MemoryScanner.ReadBytes(v, 0x80);
+                if (d == null) continue;
+                MemoryScanner.ReadQword(v, out var vt);
+                int c = _mem.FindVtable(vt);
+                list.Add(($"[+{off:X3}] {(c >= 0 ? _mem.ClassNames[c] : "данные")}", v, d));
+            }
+            _deep[PlayerReader.Normalize(q)] = list;
+            sb.AppendLine($"Глубокий снимок 0x{p:X}: объектов {list.Count}. Продвиньте игру и выполните diffdeep {q}");
+        }
+
+        private void DiffDeep(string q, StringBuilder sb)
+        {
+            if (!_deep.TryGetValue(PlayerReader.Normalize(q), out var list)) { sb.AppendLine("Сначала snapdeep " + q); return; }
+            foreach (var (label, addr, before) in list)
+            {
+                var now = MemoryScanner.ReadBytes(addr, before.Length);
+                if (now == null) { sb.AppendLine($"{label} 0x{addr:X}: не читается"); continue; }
+                var lines = new List<string>();
+                for (int i = 0; i < before.Length; i++)
+                {
+                    if (before[i] == now[i]) continue;
+                    int al = i & ~1, a4 = i & ~3;
+                    lines.Add($"    +{i:X3}: {before[i],3} → {now[i],3}" +
+                              (al + 2 <= before.Length ? $"  u16 {BitConverter.ToUInt16(before, al)} → {BitConverter.ToUInt16(now, al)}" : "") +
+                              (a4 + 4 <= before.Length ? $"  i32 {BitConverter.ToInt32(before, a4)} → {BitConverter.ToInt32(now, a4)}" : ""));
+                }
+                if (lines.Count == 0) continue;
+                sb.AppendLine($"{label} 0x{addr:X}: изменилось байт {lines.Count}");
+                foreach (var l in lines.Take(60)) sb.AppendLine(l);
+                if (lines.Count > 60) sb.AppendLine("    …");
+            }
         }
 
         private void ScanFields(List<string> t, StringBuilder sb)
