@@ -752,6 +752,8 @@ public partial class MainWindow : Window
         int ok = 0;
 
         var errors = new List<string>();
+        var notes = new List<string>();
+        bool missingName = false;
         PlayerDto? latest = null;
         foreach (var (field, value) in changes)
         {
@@ -763,13 +765,36 @@ public partial class MainWindow : Window
             }
             catch (Exception ex)
             {
-                var name = field.StartsWith("attr:") ? _card.Attributes.FirstOrDefault(a => "attr:" + a.Key == field)?.Name ?? field
+                if ((field == "first_name" || field == "last_name") && ex.Message.Contains("нет в базе имён")) missingName = true;
+                var name = field == "first_name" ? "Имя" : field == "last_name" ? "Фамилия" : field == "common_name" ? "Известен как"
+                         : field == "birth" ? "Дата рождения"
+                         : field.StartsWith("attr:") ? _card.Attributes.FirstOrDefault(a => "attr:" + a.Key == field)?.Name ?? field
                          : field.StartsWith("staff:") ? _card.StaffAttributes.FirstOrDefault(a => "staff:" + a.Key == field)?.Name ?? field
                          : field.StartsWith("pos:") && int.TryParse(field[4..], out var pi) && pi < PositionNames.Length ? PositionNames[pi] : field;
                 errors.Add($"{name}: {ex.Message}");
             }
         }
-        var msg = $"Применено изменений: {ok}." + (errors.Count > 0 ? " Ошибки: " + string.Join("; ", errors) : "") +
+        // Имени/фамилии нет в таблице имён игры → показываем новое имя через «Известен как» (это поле принимает любой текст)
+        if (missingName && !_card.IsStaff && !changes.Any(c => c.field == "common_name"))
+        {
+            string first = _fields.TryGetValue("first_name", out var fb) ? fb.box.Text.Trim() : _card.FirstName;
+            string last = _fields.TryGetValue("last_name", out var lb) ? lb.box.Text.Trim() : _card.LastName;
+            var full = $"{first} {last}".Trim();
+            try
+            {
+                var res = await _client.EditAsync(conn, _card.Id, "common_name", full);
+                if (res?.Player != null) latest = res.Player;
+                if (res?.Record != null)
+                {
+                    ok++;
+                    errors.RemoveAll(e => e.Contains("нет в базе имён"));
+                    notes.Add($"такого имени нет в базе игры, поэтому «{full}» записано в «Известен как» — в игре игрок будет показан так");
+                }
+            }
+            catch (Exception ex) { errors.Add("Известен как: " + ex.Message); }
+        }
+        var msg = $"Применено изменений: {ok}." + (notes.Count > 0 ? " " + string.Join("; ", notes) + "." : "") +
+                  (errors.Count > 0 ? " Ошибки: " + string.Join("; ", errors) : "") +
                   (ok > 0 ? " Не забудьте сохранить игру в FM. Отменить можно в «Журнале»." : "");
         if (latest != null) ShowPlayerCard(latest, msg);
         else _cardStatus!.Text = msg;
