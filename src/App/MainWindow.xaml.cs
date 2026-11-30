@@ -412,7 +412,7 @@ public partial class MainWindow : Window
         _fields.Clear();
         PlayerCard.Children.Clear();
         var muted = (Brush)FindResource("Muted");
-        PlayerCard.Children.Add(new TextBlock { Text = $"{p.FirstName} {p.LastName}".Trim(), FontSize = 24, FontWeight = FontWeights.SemiBold });
+        PlayerCard.Children.Add(new TextBlock { Text = string.IsNullOrEmpty(p.CommonName) ? $"{p.FirstName} {p.LastName}".Trim() : p.CommonName, FontSize = 24, FontWeight = FontWeights.SemiBold });
         if (!string.IsNullOrEmpty(p.FullName))
             PlayerCard.Children.Add(new TextBlock { Text = p.FullName, Foreground = muted });
         PlayerCard.Children.Add(new TextBlock { Text = p.Club, FontSize = 16, Margin = new Thickness(0, 4, 0, 8) });
@@ -442,7 +442,23 @@ public partial class MainWindow : Window
         void Info(string label, string value) { if (!string.IsNullOrEmpty(value)) Row(label, new TextBlock { Text = value }); }
 
         Info("Тип", p.IsStaff ? "Персонал" : "Игрок");
-        Info("Дата рождения", p.BirthDate);
+
+        TextBox NameBox(string field, string value)
+        {
+            var tb = FieldBox(field, value, 240);
+            tb.HorizontalContentAlignment = HorizontalAlignment.Left;
+            return tb;
+        }
+        Row("Имя", NameBox("first_name", p.FirstName));
+        Row("Фамилия", NameBox("last_name", p.LastName));
+        if (!p.IsStaff)
+        {
+            var common = NameBox("common_name", p.CommonName ?? "");
+            common.ToolTip = "Любой текст. Игра показывает его вместо имени и фамилии. Пусто — показывать имя и фамилию.";
+            Row("Известен как", common);
+        }
+        if (!string.IsNullOrEmpty(p.BirthDate))
+            Row("Дата рождения", FieldBox("birth", p.BirthDate, 110));
 
         // Репутация — у игроков и у персонала
         var repC = FieldBox("rep_current", p.RepCurrent.ToString(), 70);

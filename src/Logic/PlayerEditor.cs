@@ -1,4 +1,5 @@
 using System;
+using System.Text;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -87,7 +88,53 @@ namespace FM27RTE.Plugin
             return b;
         }
 
-        private static readonly string[] PlayerOnly = { "attr:", "pos:", "ca", "pa", "condition", "sharpness" };
+        private static readonly string[] PlayerOnly = { "attr:", "pos:", "ca", "pa", "condition", "sharpness", "common_name" };
+
+        // Строки движка: [u32 счётчик ссылок][u32 длина][utf8], указатель — на поле длины.
+        // Свои строки держим до конца работы игры и даём огромный счётчик, чтобы игра их не освобождала.
+        private static readonly List<IntPtr> _ownStrings = new List<IntPtr>();
+
+        private static ulong AllocEngineString(string text)
+        {
+            var bytes = Encoding.UTF8.GetBytes(text);
+            var mem = System.Runtime.InteropServices.Marshal.AllocHGlobal(bytes.Length + 16);
+            var buf = new byte[bytes.Length + 16];
+            BitConverter.GetBytes(0x3FFFFFFF).CopyTo(buf, 0);
+            BitConverter.GetBytes(bytes.Length).CopyTo(buf, 4);
+            bytes.CopyTo(buf, 8);
+            System.Runtime.InteropServices.Marshal.Copy(buf, 0, mem, buf.Length);
+            lock (_ownStrings) _ownStrings.Add(mem);
+            return (ulong)mem.ToInt64() + 4;
+        }
+
+        private static string CleanName(string s, string what)
+        {
+            s = (s ?? "").Trim();
+            if (s.Length > 60) throw new ArgumentException($"{what}: не длиннее 60 символов");
+            if (s.Any(char.IsControl)) throw new ArgumentException($"{what}: недопустимые символы");
+            return s;
+        }
+
+        private FieldTarget NameField(ulong p, bool st, bool last)
+        {
+            string what = last ? "Фамилия" : "Имя";
+            return new FieldTarget
+            {
+                Address = PlayerReader.NameEntryAddr(p, st, last), Size = 8, Name = what,
+                Format = b => PlayerReader.NameOfEntry(BitConverter.ToUInt64(b, 0)),
+                Parse = (s, old) =>
+                {
+                    s = CleanName(s, what);
+                    if (s.Length == 0) throw new ArgumentException($"{what}: не может быть пустым");
+                    if (PlayerReader.NameOfEntry(BitConverter.ToUInt64(old, 0)) == s) return old;
+                    ulong e = _reader.FindNameEntry(s, last);
+                    if (e == 0)
+                        throw new ArgumentException($"{what} «{s}» нет в базе имён игры. Впишите любой текст в поле «Известен как» — " +
+                                                    "игра показывает его вместо имени и фамилии.");
+                    return BitConverter.GetBytes(e);
+                }
+            };
+        }
 
         private FieldTarget Resolve(ulong p, string field, bool st)
         {
@@ -119,6 +166,42 @@ namespace FM27RTE.Plugin
 
             switch (field)
             {
+                case "first_name": return NameField(p, st, false);
+                case "last_name": return NameField(p, st, true);
+                case "common_name":
+                    return new FieldTarget
+                    {
+                        Address = p + Layout.CommonNamePtr, Size = 8, Name = "Известен как",
+                        Format = b => PlayerReader.Str(BitConverter.ToUInt64(b, 0)),
+                        Parse = (s, old) =>
+                        {
+                            s = CleanName(s, "Известен как");
+                            if (PlayerReader.Str(BitConverter.ToUInt64(old, 0)) == s) return old;
+                            return BitConverter.GetBytes(s.Length == 0 ? 0UL : AllocEngineString(s));
+                        }
+                    };
+                case "birth":
+                    return new FieldTarget
+                    {
+                        Address = p + (ulong)(st ? Layout.StaffBirthDate : Layout.BirthDate), Size = 4, Name = "Дата рождения",
+                        Format = b =>
+                        {
+                            int day = BitConverter.ToUInt16(b, 0), year = BitConverter.ToUInt16(b, 2);
+                            return year < 1900 || day < 1 || day > 366 ? Hex(b)
+                                : new DateTime(year, 1, 1).AddDays(day - 1).ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
+                        },
+                        Parse = (s, _) =>
+                        {
+                            if (!DateTime.TryParseExact((s ?? "").Trim(), new[] { "dd.MM.yyyy", "d.M.yyyy" },
+                                    CultureInfo.InvariantCulture, DateTimeStyles.None, out var d))
+                                throw new ArgumentException("Дата рождения: формат ДД.ММ.ГГГГ");
+                            if (d.Year < 1930 || d.Year > 2025) throw new ArgumentException("Дата рождения: год от 1930 до 2025");
+                            var b = new byte[4];
+                            BitConverter.GetBytes((ushort)d.DayOfYear).CopyTo(b, 0);
+                            BitConverter.GetBytes((ushort)d.Year).CopyTo(b, 2);
+                            return b;
+                        }
+                    };
                 case "rep_current": return U16Field(PlayerReader.RepAddr(p, 0, st), "Репутация текущая", 0, 10000);
                 case "rep_home": return U16Field(PlayerReader.RepAddr(p, 1, st), "Репутация домашняя", 0, 10000);
                 case "rep_world": return U16Field(PlayerReader.RepAddr(p, 2, st), "Репутация мировая", 0, 10000);

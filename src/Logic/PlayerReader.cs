@@ -347,6 +347,7 @@ namespace FM27RTE.Plugin
                 }
                 StaffIndexed = list.Count(x => x.Item4);
                 _index = list;
+                _names = null;
                 _indexedAt = DateTime.Now;
                 _indexSeconds = sw.Elapsed.TotalSeconds;
             }
@@ -406,6 +407,49 @@ namespace FM27RTE.Plugin
                 });
             }
             return res;
+        }
+
+        // ---------- таблицы имён ----------
+        // Имя/фамилия человека — указатель на общую запись таблицы имён (одна запись «Andriy» на всех Андриев).
+        // Чтобы переименовать одного человека, переводим его указатель на другую существующую запись.
+        private Dictionary<string, ulong>[] _names;
+
+        internal static ulong NameEntryAddr(ulong p, bool staff, bool last) =>
+            p + (ulong)(last ? (staff ? Layout.StaffLastNameEntry : Layout.LastNameEntry)
+                             : (staff ? Layout.StaffFirstNameEntry : Layout.FirstNameEntry));
+
+        internal static string NameOfEntry(ulong entry) => Str(Ptr(entry));
+
+        /// <summary>Запись таблицы имён с точно таким текстом (сначала с учётом регистра). 0 — нет в базе.</summary>
+        internal ulong FindNameEntry(string text, bool last)
+        {
+            EnsureIndex(false);
+            lock (_lock)
+            {
+                if (_names == null)
+                {
+                    var first = new Dictionary<string, ulong>(StringComparer.Ordinal);
+                    var second = new Dictionary<string, ulong>(StringComparer.Ordinal);
+                    foreach (var x in _index)
+                        for (int k = 0; k < 2; k++)
+                        {
+                            ulong e = Ptr(NameEntryAddr(x.addr, x.staff, k == 1));
+                            if (e < 0x10000) continue;
+                            var s = NameOfEntry(e);
+                            if (s.Length == 0) continue;
+                            var d = k == 1 ? second : first;
+                            if (!d.ContainsKey(s)) d[s] = e;
+                        }
+                    _names = new[] { first, second };
+                }
+                var own = _names[last ? 1 : 0];
+                var other = _names[last ? 0 : 1];
+                if (own.TryGetValue(text, out var hit) || other.TryGetValue(text, out hit)) return hit;
+                foreach (var d in new[] { own, other })
+                    foreach (var kv in d)
+                        if (string.Equals(kv.Key, text, StringComparison.OrdinalIgnoreCase)) return kv.Value;
+                return 0;
+            }
         }
 
         /// <summary>Адреса и имена всех игроков из индекса (без персонала).</summary>
