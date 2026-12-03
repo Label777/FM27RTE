@@ -139,6 +139,22 @@ namespace FM27RTE.Shared
         public List<string> AttributeKeys { get; set; } = new List<string>();
         public List<string> AttributeNames { get; set; } = new List<string>();
         public List<string> AttributeGroups { get; set; } = new List<string>();
+        /// <summary>Списки игроков из игры (Селекция → Списки).</summary>
+        public List<ShortlistDto> Lists { get; set; } = new List<ShortlistDto>();
+    }
+
+    public class ShortlistDto
+    {
+        public string Name { get; set; } = "";
+        /// <summary>default — «(По умолчанию)», custom — свой список, not_interested — «Не интересующие».</summary>
+        public string Kind { get; set; } = "";
+        /// <summary>Id игроков (как в ScoutRowDto.Id).</summary>
+        public List<string> Ids { get; set; } = new List<string>();
+    }
+
+    public class ShortlistsDto
+    {
+        public List<ShortlistDto> Lists { get; set; } = new List<ShortlistDto>();
     }
 
     public class PlayerBriefDto

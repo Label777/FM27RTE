@@ -150,6 +150,17 @@ public class RteClient
         return await resp.Content.ReadFromJsonAsync<List<TeamBriefDto>>(RteProtocol.Json);
     }
 
+    public async Task<ShortlistsDto?> GetShortlistsAsync(PluginConnection c)
+    {
+        using var resp = await _slow.SendAsync(Req(HttpMethod.Get, c, "/api/shortlists"));
+        if (!resp.IsSuccessStatusCode)
+        {
+            var err = await resp.Content.ReadFromJsonAsync<ErrorDto>(RteProtocol.Json);
+            throw new InvalidOperationException(err?.Error ?? resp.StatusCode.ToString());
+        }
+        return await resp.Content.ReadFromJsonAsync<ShortlistsDto>(RteProtocol.Json);
+    }
+
     public async Task<TeamBriefDto?> GetMyTeamAsync(PluginConnection c)
     {
         using var resp = await _slow.SendAsync(Req(HttpMethod.Get, c, "/api/myteam"));

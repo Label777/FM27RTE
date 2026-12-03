@@ -170,3 +170,11 @@ GK, SW, DL, DC, DR, DM, ML, MC, MR, AML, AMC, AMR, ST, WBL, WBR.
 - «Скаут»: GET /api/scout — все игроки одним запросом (~50 тыс., 3–5 с), сортировка через CustomSort без отражения, фильтр с задержкой 220 мс.
 - Иконка: src/App/Assets/icon.svg (большие размеры) и icon-small.svg (16–32 px), собраны в app.ico.
 - Концепты: Canva DAHcOxc2ivg, Magic Patterns https://www.magicpatterns.com/os/mM5ANM8nigJEysvT8YDvko
+
+## Списки игроков (Селекция → Списки)
+
+- db::NON_PLAYING_DATA менеджера-человека +0x228 — std::vector<LIST*> (в сейве: [игроки «(По умолчанию)», персонал, «Не интересующие»]).
+- LIST: +0x80 vector<ENTRY*>; +0xB0 фильтр (PLAYER_FILTER / NON_PLAYER_FILTER); +0xD0 → объект HUMAN_NON_PLAYER (NPD − 8); u16 +0xF6 = 0xFFFF у «Не интересующих».
+- ENTRY: +0x00 PERSON* (игрок + 0x288), +0x08 vector, +0x20 дата добавления (u32), +0x24 «держать до» (01 00 6C 07 = постоянно, иначе +1/3/6/12 мес).
+- Экран игры не сразу перерисовывает список: после удаления Ethan Mbappé показал 13 игроков, хотя до этого показывал 2.
+- SHORTLIST_MANAGER (синглтон) — только обработчики действий, данных не держит.

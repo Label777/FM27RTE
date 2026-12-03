@@ -93,6 +93,9 @@ namespace FM27RTE.Plugin
                     catch (InvalidOperationException ex) { return Resp.Error(ex.Message, 409); }
                 }
 
+                case "GET /api/shortlists":
+                    return Resp.Json(_p.Shortlists.Load());
+
                 case "GET /api/teams":
                 {
                     r.Query.TryGetValue("q", out var q);

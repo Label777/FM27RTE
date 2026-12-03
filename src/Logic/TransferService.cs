@@ -137,36 +137,42 @@ namespace FM27RTE.Plugin
         }
 
         /// <summary>Команда, которую тренирует пользователь: db::HUMAN_NON_PLAYER → его NON_PLAYING_DATA → контракт → команда.</summary>
+        /// <summary>Люди-менеджеры (db::HUMAN_NON_PLAYER) и их NON_PLAYING_DATA внутри объекта.</summary>
+        internal List<(ulong human, ulong npd)> HumanNpds()
+        {
+            var res = new List<(ulong, ulong)>();
+            int hIdx = _mem.ClassIndexOf(HumanClass), npdIdx = _mem.ClassIndexOf(Layout.NonPlayingDataClass);
+            if (hIdx < 0 || npdIdx < 0) return res;
+            var humans = new List<ulong>();
+            _mem.ForEachHeapChunk((baseAddr, buf, len) =>
+            {
+                ulong* q = (ulong*)buf;
+                int n = len / 8;
+                for (int i = 0; i < n; i++)
+                    if (_mem.FindVtable(q[i]) == hIdx) { humans.Add(baseAddr + (ulong)(i * 8)); if (humans.Count > 8) return false; }
+                return true;
+            }, overlap: 8);
+            foreach (var h in humans.Distinct())
+            {
+                var raw = MemoryScanner.ReadBytes(h, 0x1000);
+                if (raw == null) continue;
+                for (int off = 8; off + 8 <= raw.Length; off += 8)
+                    if (_mem.FindVtable(BitConverter.ToUInt64(raw, off)) == npdIdx) { res.Add((h, h + (ulong)off)); break; }
+            }
+            return res;
+        }
+
         public TeamBriefDto MyTeam()
         {
             lock (_lock)
             {
-                int hIdx = _mem.ClassIndexOf(HumanClass), npdIdx = _mem.ClassIndexOf(Layout.NonPlayingDataClass);
-                if (hIdx < 0 || npdIdx < 0) return null;
-                var humans = new List<ulong>();
-                _mem.ForEachHeapChunk((baseAddr, buf, len) =>
+                foreach (var (_, npd) in HumanNpds())
                 {
-                    ulong* q = (ulong*)buf;
-                    int n = len / 8;
-                    for (int i = 0; i < n; i++)
-                        if (_mem.FindVtable(q[i]) == hIdx) { humans.Add(baseAddr + (ulong)(i * 8)); if (humans.Count > 8) return false; }
-                    return true;
-                }, overlap: 8);
-
-                foreach (var h in humans)
-                {
-                    var raw = MemoryScanner.ReadBytes(h, 0x1000);
-                    if (raw == null) continue;
-                    for (int off = 8; off + 8 <= raw.Length; off += 8)
-                    {
-                        if (_mem.FindVtable(BitConverter.ToUInt64(raw, off)) != npdIdx) continue;
-                        ulong npd = h + (ulong)off;
-                        ulong contract = Ptr(npd + Layout.StaffContractPtr);
-                        ulong team = contract != 0 ? Ptr(contract + ContractTeam) : 0;
-                        if (!IsTeam(team)) continue;
-                        var s = Strength(team);
-                        return new TeamBriefDto { Id = $"{team:X}", Club = ClubName(team), Players = s.players, Strength = s.strength };
-                    }
+                    ulong contract = Ptr(npd + Layout.StaffContractPtr);
+                    ulong team = contract != 0 ? Ptr(contract + ContractTeam) : 0;
+                    if (!IsTeam(team)) continue;
+                    var s = Strength(team);
+                    return new TeamBriefDto { Id = $"{team:X}", Club = ClubName(team), Players = s.players, Strength = s.strength };
                 }
                 return null;
             }

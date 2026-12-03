@@ -119,6 +119,15 @@
                                 <TextBlock Text="Позиции" Foreground="{StaticResource Muted}" Width="66" VerticalAlignment="Center"/>
                                 <StackPanel x:Name="ScoutRoles" Orientation="Horizontal"/>
                             </StackPanel>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,24,4"
+                                        ToolTip="Игроки из ваших списков в игре (Селекция → Списки)">
+                                <TextBlock Text="Список" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <ComboBox x:Name="ScoutList" Width="230" IsEnabled="False" SelectionChanged="ScoutList_SelectionChanged"/>
+                                <Button x:Name="ScoutListRefresh" Style="{StaticResource GhostBtn}" Padding="8,5" Margin="4,0,0,0" IsEnabled="False"
+                                        Click="ScoutListRefresh_Click" ToolTip="Перечитать списки из игры (если вы что-то добавили или убрали)">
+                                    <TextBlock Text="&#xE72C;" Style="{StaticResource Icon}" FontSize="13"/>
+                                </Button>
+                            </StackPanel>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,4">
                                 <CheckBox x:Name="ScoutMyClub" Content="Только мой клуб" Margin="0,0,16,0" Click="ScoutFilter_Changed"/>
                                 <CheckBox x:Name="ScoutWomen" Content="Женские команды" Margin="0,0,12,0" Click="ScoutFilter_Changed"/>

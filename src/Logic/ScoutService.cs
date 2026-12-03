@@ -17,6 +17,7 @@ namespace FM27RTE.Plugin
     {
         private readonly PlayerReader _reader;
         private readonly TransferService _transfers;
+        internal ShortlistService Shortlists { get; set; }
 
         public ScoutService(PlayerReader reader, TransferService transfers) { _reader = reader; _transfers = transfers; }
 
@@ -136,6 +137,7 @@ namespace FM27RTE.Plugin
                     row.Age = age;
                 }
             }
+            try { if (Shortlists != null) res.Lists = Shortlists.Load().Lists; } catch { /* списки — не обязательны */ }
             res.ElapsedMs = (int)sw.ElapsedMilliseconds;
             return res;
         }

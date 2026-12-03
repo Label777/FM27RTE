@@ -27,6 +27,7 @@ namespace FM27RTE.Plugin
         internal PlayerEditor Editor { get; private set; }
         internal TransferService Transfers { get; private set; }
         internal ScoutService Scout { get; private set; }
+        internal ShortlistService Shortlists { get; private set; }
         private ApiRoutes _routes;
 
         public string Version =>
@@ -48,7 +49,8 @@ namespace FM27RTE.Plugin
             Editor = new PlayerEditor(Players, ResearchFolder) { Transfers = Transfers };
             Dev.Transfers = Transfers;
             Dev.Editor = Editor;
-            Scout = new ScoutService(Players, Transfers);
+            Shortlists = new ShortlistService(Memory, Transfers);
+            Scout = new ScoutService(Players, Transfers) { Shortlists = Shortlists };
             _routes = new ApiRoutes(this);
             if (host.ResearchOnStart) Scanner.RunInBackground();
         }

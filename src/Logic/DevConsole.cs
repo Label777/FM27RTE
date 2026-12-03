@@ -27,6 +27,7 @@ namespace FM27RTE.Plugin
   release ИГРОК…              — сделать свободными агентами (пишется в журнал, отменяется там же)
   transfer КОМАНДА ИГРОК…     — перевести игроков в команду (пишется в журнал)
   myteam                      — ваш клуб (команда, которую вы тренируете)
+  lists                       — списки игроков из игры (Селекция → Списки)
   teams НАЗВАНИЕ              — клубы: основная команда, состав, куча памяти состава
   refs АДРЕС [МАКС]           — кто ссылается на объект; для ссылок из массивов — чей это массив (владелец, смещение, длина)
   findval ЧИСЛО РАЗМЕР [КЛАСС] [МАКС] — найти число (1/2/4/8 байт), можно только внутри объектов класса
@@ -199,6 +200,17 @@ namespace FM27RTE.Plugin
                     }
                     break;
                 case "inst": Inst(t[1], Int(t, 2, 10), sb); break;
+                case "lists":
+                {
+                    var ls = new ShortlistService(_mem, Transfers).Load();
+                    sb.AppendLine($"Списков: {ls.Lists.Count}");
+                    foreach (var l in ls.Lists)
+                    {
+                        sb.AppendLine($"  {l.Name} [{l.Kind}] — игроков {l.Ids.Count}");
+                        foreach (var id in l.Ids.Take(60)) sb.AppendLine($"    0x{id}  {Players.DisplayName(ulong.Parse(id, NumberStyles.HexNumber))}");
+                    }
+                    break;
+                }
                 case "classes":
                     var f = t.Count > 1 ? t[1] : "";
                     foreach (var n in _mem.ClassNames.Where(n => n.IndexOf(f, StringComparison.OrdinalIgnoreCase) >= 0).OrderBy(n => n).Take(500))

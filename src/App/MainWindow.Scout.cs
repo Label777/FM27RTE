@@ -126,7 +126,70 @@ public partial class MainWindow
         foreach (var c in ScoutRoles.Children.OfType<ToggleButton>()) c.IsChecked = false;
         ScoutMyClub.IsChecked = false;
         ScoutWomen.IsChecked = false;
+        if (ScoutList.Items.Count > 0) { _fillingLists = true; ScoutList.SelectedIndex = 0; _fillingLists = false; }
         ApplyScoutFilter();
+    }
+
+    // ---------- списки из игры ----------
+
+    private List<ShortlistDto> _lists = new();
+    private HashSet<string>? _listIds;
+    private string _listName = "";
+    private bool _fillingLists;
+
+    private void FillScoutLists(List<ShortlistDto> lists)
+    {
+        var prev = (ScoutList.SelectedItem as ComboBoxItem)?.Tag as string;
+        _lists = lists;
+        _fillingLists = true;
+        ScoutList.Items.Clear();
+        ScoutList.Items.Add(new ComboBoxItem { Content = "Все игроки", Tag = "" });
+        for (int i = 0; i < lists.Count; i++)
+        {
+            var l = lists[i];
+            ScoutList.Items.Add(new ComboBoxItem { Content = $"{l.Name}  ·  {l.Ids.Count}", Tag = Key(l, i) });
+        }
+        int sel = 0;
+        for (int i = 1; i < ScoutList.Items.Count; i++)
+            if (prev != null && prev.Length > 0 && (string)((ComboBoxItem)ScoutList.Items[i]).Tag == prev) sel = i;
+        ScoutList.SelectedIndex = sel;
+        ScoutList.IsEnabled = true;
+        ScoutListRefresh.IsEnabled = true;
+        ScoutList.ToolTip = lists.Count == 0
+            ? "В игре не найдено ни одного списка игроков (Селекция → Списки)"
+            : "Игроки из ваших списков в игре (Селекция → Списки)";
+        _fillingLists = false;
+    }
+
+    private static string Key(ShortlistDto l, int i) => $"{l.Kind}|{l.Name}|{i}";
+
+    private ShortlistDto? SelectedList()
+    {
+        int i = ScoutList.SelectedIndex - 1;
+        return i >= 0 && i < _lists.Count ? _lists[i] : null;
+    }
+
+    private void ScoutList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_fillingLists) return;
+        ApplyScoutFilter();
+    }
+
+    private async void ScoutListRefresh_Click(object sender, RoutedEventArgs e)
+    {
+        if (Game == null || RteClient.ReadConnection(Game) is not { } conn) return;
+        ScoutListRefresh.IsEnabled = false;
+        try
+        {
+            var res = await _client.GetShortlistsAsync(conn);
+            if (res != null) { FillScoutLists(res.Lists); ApplyScoutFilter(); }
+        }
+        catch (Exception ex)
+        {
+            Updater.Log("Скаут: списки — " + ex.Message);
+            ScoutCount.Text = "Не удалось перечитать списки: " + ex.Message;
+        }
+        finally { ScoutListRefresh.IsEnabled = true; }
     }
 
     private void ScoutGoToGame_Click(object sender, RoutedEventArgs e) => ShowPage("PageGame");
@@ -163,6 +226,7 @@ public partial class MainWindow
             _scoutView.CustomSort = new ScoutComparer((a, b) => a.Ca.CompareTo(b.Ca), desc: true);
             ScoutGrid.ItemsSource = _scoutView;
             ScoutGrid.SelectedIndex = -1;
+            FillScoutLists(res.Lists);
             ApplyScoutFilter();
             foreach (var c in ScoutGrid.Columns) c.SortDirection = (string)c.Header == "CA" ? ListSortDirection.Descending : null;
             ScoutEmpty.Visibility = Visibility.Collapsed;
@@ -319,6 +383,9 @@ public partial class MainWindow
             if (c.IsChecked == true) _roleMask |= RoleBits[(string)c.Tag];
         _onlyMine = ScoutMyClub.IsChecked == true;
         _women = ScoutWomen.IsChecked == true;
+        var list = SelectedList();
+        _listIds = list == null ? null : new HashSet<string>(list.Ids, StringComparer.OrdinalIgnoreCase);
+        _listName = list?.Name ?? "";
         _myClubNorm = ScoutRow.Normalize((_settings.MyClub ?? "").Replace(" (жен.)", ""));
         _scoutView.Refresh();
         UpdateScoutCount();
@@ -341,7 +408,8 @@ public partial class MainWindow
     private bool ScoutPredicate(object o)
     {
         if (o is not ScoutRow r) return false;
-        if (r.Women != _women) return false;
+        if (_listIds != null) { if (!_listIds.Contains(r.Id)) return false; }
+        else if (r.Women != _women) return false;
         if (r.Age < _ageMin || r.Age > _ageMax) return false;
         if (r.Ca < _caMin) return false;
         if (_paMin > 0 && (r.Pa > 0 ? r.Pa : 0) < _paMin) return false;
@@ -355,7 +423,8 @@ public partial class MainWindow
     private void UpdateScoutCount()
     {
         if (_scoutView == null || _scoutAll == null) { ScoutCount.Text = ""; return; }
-        ScoutCount.Text = $"Показано {_scoutView.Count:N0} из {_scoutAll.Count:N0}. Клик по заголовку — сортировка, двойной клик или Enter — открыть в редакторе.";
+        var scope = _listIds == null ? $"из {_scoutAll.Count:N0}" : $"из списка «{_listName}» ({_listIds.Count:N0})";
+        ScoutCount.Text = $"Показано {_scoutView.Count:N0} {scope}. Клик по заголовку — сортировка, двойной клик или Enter — открыть в редакторе.";
     }
 
     // ---------- быстрая карточка справа ----------
