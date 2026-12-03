@@ -459,6 +459,13 @@ namespace FM27RTE.Plugin
             lock (_lock) return _index.Where(x => !x.staff).Select(x => (x.addr, x.name)).ToList();
         }
 
+        /// <summary>Адреса NON_PLAYING_DATA всего персонала из индекса.</summary>
+        internal List<ulong> IndexedStaff(bool rebuild)
+        {
+            EnsureIndex(rebuild);
+            lock (_lock) return _index.Where(x => x.staff).Select(x => x.addr).ToList();
+        }
+
         public PlayerDto Get(string id)
         {
             _mem.EnsureRtti();

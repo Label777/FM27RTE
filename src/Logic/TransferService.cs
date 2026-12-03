@@ -159,7 +159,26 @@ namespace FM27RTE.Plugin
                 for (int off = 8; off + 8 <= raw.Length; off += 8)
                     if (_mem.FindVtable(BitConverter.ToUInt64(raw, off)) == npdIdx) { res.Add((h, h + (ulong)off)); break; }
             }
+            if (res.Count > 0) return res;
+
+            // В части сейвов объект человека не начинается с vtable HUMAN_NON_PLAYER (видно только NPD).
+            // Тогда узнаём человека по спискам игроков: только у него NPD +0x228 содержит списки, чей владелец — NPD − 8.
+            foreach (var npd in _reader.IndexedStaff(false))
+                if (OwnsLists(npd)) res.Add((npd - 8, npd));
             return res;
+        }
+
+        internal const int NpdLists = 0x228;
+
+        /// <summary>NPD +0x228 — вектор списков игроков, у каждого +0xD0 = NPD − 8 (так устроено только у человека).</summary>
+        internal static bool OwnsLists(ulong npd)
+        {
+            var v = MemoryScanner.ReadBytes(npd + NpdLists, 16);
+            if (v == null) return false;
+            ulong b = BitConverter.ToUInt64(v, 0), e = BitConverter.ToUInt64(v, 8);
+            if (b == 0 || e <= b || (e - b) % 8 != 0 || (e - b) / 8 > 64) return false;
+            ulong first = Ptr(b);
+            return first != 0 && Ptr(first + 0xD0) == npd - 8;
         }
 
         public TeamBriefDto MyTeam()
