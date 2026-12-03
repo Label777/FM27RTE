@@ -147,7 +147,7 @@ public partial class MainWindow
         for (int i = 0; i < lists.Count; i++)
         {
             var l = lists[i];
-            ScoutList.Items.Add(new ComboBoxItem { Content = $"{l.Name}  ·  {l.Ids.Count}", Tag = Key(l, i) });
+            ScoutList.Items.Add(new ComboBoxItem { Content = $"{l.Name}  ·  {l.Ids.Count}", Tag = ListKey(l, i) });
         }
         int sel = 0;
         for (int i = 1; i < ScoutList.Items.Count; i++)
@@ -161,7 +161,7 @@ public partial class MainWindow
         _fillingLists = false;
     }
 
-    private static string Key(ShortlistDto l, int i) => $"{l.Kind}|{l.Name}|{i}";
+    private static string ListKey(ShortlistDto l, int i) => $"{l.Kind}|{l.Name}|{i}";
 
     private ShortlistDto? SelectedList()
     {
